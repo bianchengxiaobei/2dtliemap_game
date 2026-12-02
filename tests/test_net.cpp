@@ -162,6 +162,8 @@ TEST_CASE("M12 CommandPacket：全字段往返 + 固定线格式") {
     CHECK(std::string(CommandTypeName(CommandType::PoiInteract)) ==
           "PoiInteract");
     CHECK(std::string(CommandTypeName(CommandType::ThrowItem)) == "ThrowItem");
+    CHECK(std::string(CommandTypeName(CommandType::ToggleHeldLight)) ==
+          "ToggleHeldLight");
     CHECK(IsValidCommandType(CommandType::EnterVehicle));
     CHECK(IsValidCommandType(CommandType::ExitVehicle));
     CHECK(IsValidCommandType(CommandType::ServiceVehicle));
@@ -184,7 +186,8 @@ TEST_CASE("M12 CommandPacket：全字段往返 + 固定线格式") {
     CHECK(IsValidCommandType(CommandType::RemoveVehicleMod));
     CHECK(IsValidCommandType(CommandType::PoiInteract));
     CHECK(IsValidCommandType(CommandType::ThrowItem));
-    CHECK_FALSE(IsValidCommandType(static_cast<CommandType>(63)));
+    CHECK(IsValidCommandType(CommandType::ToggleHeldLight));
+    CHECK_FALSE(IsValidCommandType(static_cast<CommandType>(64)));
 }
 
 TEST_CASE("M12 CommandPacket：拒绝截断、magic/类型/StableId/NaN/数量/尾部非法") {
@@ -499,4 +502,21 @@ TEST_CASE("M23-F1-T11 WorldSound：往返 + 边界 + 截断/非法拒绝") {
     bad = bytes;
     bad.back() = static_cast<std::uint8_t>('/');
     CHECK_FALSE(DecodeWorldSound(bad, &decoded, &error));
+}
+
+TEST_CASE("M38-T9 WorldSound 负 z 往返") {
+    WorldSoundEvent sound;
+    sound.sourcePlayerStableId = 42;
+    sound.x = 1.0f;
+    sound.y = 2.0f;
+    sound.z = -1;
+    sound.radius = 12.0f;
+    sound.type = 0;
+    sound.clip = "step";
+    std::string error;
+    const std::vector<std::uint8_t> bytes = EncodeWorldSound(sound, &error);
+    REQUIRE_MESSAGE(!bytes.empty(), error);
+    WorldSoundEvent decoded;
+    REQUIRE(DecodeWorldSound(bytes, &decoded, &error));
+    CHECK(decoded.z == -1);
 }

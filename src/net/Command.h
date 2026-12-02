@@ -75,6 +75,7 @@ enum class CommandType : std::uint16_t {
     PoiInteract = 60,
     SetStealth = 61,  // M34-F1-T5：flags bit0 1=进入潜行 0=退出
     ThrowItem = 62,   // M34-F2-T5：index=-1 主手/>=0 背包；x/y=世界落点
+    ToggleHeldLight = 63,  // M37-T3：切换主手手电/提灯；服务器权威
 };
 
 inline constexpr std::uint64_t kNoEntity = 0;
@@ -108,7 +109,7 @@ struct Command {
 };
 
 constexpr bool IsValidCommandType(CommandType type) {
-    return type >= CommandType::Move && type <= CommandType::ThrowItem;
+    return type >= CommandType::Move && type <= CommandType::ToggleHeldLight;
 }
 
 const char* CommandTypeName(CommandType type);

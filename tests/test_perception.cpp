@@ -13,6 +13,7 @@
 #include "core/SoundEvent.h"
 #include "ecs/EcsWorld.h"
 #include "ecs/components/CommonComponents.h"
+#include "game/LightPerception.h"
 #include "game/RangedSound.h"
 #include "items/ItemDef.h"
 
@@ -77,6 +78,13 @@ struct PercRig {
         state.crouched = crouched;
         state.visibilityScale = visibilityScale;
         world.Registry().emplace_or_replace<ecs::StealthState>(e, state);
+    }
+
+    void SetPlayerLight(ecs::Entity e, float sightScale, float exposure) {
+        ecs::LightExposure state;
+        state.sightScale = sightScale;
+        state.exposure = exposure;
+        world.Registry().emplace_or_replace<ecs::LightExposure>(e, state);
     }
 
     void Tick() {
@@ -534,4 +542,82 @@ TEST_CASE("Perception→AiSystem：看见→追击；目标消失→去最后已
 
     rig.Run(6 * 60 + 10);  // 搜索无果 → 放弃
     CHECK(rig.Ai(z).status == ecs::AiStatus::Idle);
+}
+
+
+TEST_CASE("M37-T4 黑暗/光源曲线：夜间压低、暴露回升、白天封顶") {
+    game::LightPerceptionConfig config;
+    CHECK(game::NightSightScale(0.0f, false, config) == doctest::Approx(1.0f));
+    CHECK(game::NightSightScale(1.0f, false, config) ==
+          doctest::Approx(config.outdoorNightSightScale));
+    CHECK(game::NightSightScale(1.0f, true, config) ==
+          doctest::Approx(config.indoorNightSightScale));
+
+    const float dark = game::LightSightScale(1.0f, false, 0.0f, config);
+    const float lit = game::LightSightScale(1.0f, false, 1.0f, config);
+    CHECK(dark == doctest::Approx(config.outdoorNightSightScale));
+    CHECK(lit > dark);
+    CHECK(lit <= 1.0f);
+    CHECK(game::LightSightScale(0.0f, false, 1.0f, config) ==
+          doctest::Approx(1.0f));
+
+    CHECK(game::LightIntensityAt(5.5f, 5.5f, 0, 5.5f, 5.5f, 0, 3.0f, 0.8f) ==
+          doctest::Approx(0.8f));
+    CHECK(game::LightIntensityAt(9.5f, 5.5f, 0, 5.5f, 5.5f, 0, 3.0f, 0.8f) ==
+          doctest::Approx(0.0f));
+    CHECK(game::LightIntensityAt(7.5f, 5.5f, 0, 5.5f, 5.5f, 0, 3.0f, 0.8f) > 0.0f);
+    CHECK(game::LightIntensityAt(5.5f, 5.5f, 1, 5.5f, 5.5f, 0, 3.0f, 0.8f) ==
+          doctest::Approx(0.0f));
+
+    game::LightPerceptionConfig invalid;
+    invalid.outdoorNightSightScale = 9.0f;
+    invalid.indoorNightSightScale = -1.0f;
+    invalid.lightExposureBonus = 9.0f;
+    invalid.vehicleLightRadius = 0.0f;
+    const game::LightPerceptionConfig fixed =
+        game::SanitizeLightPerceptionConfig(invalid);
+    CHECK(fixed.outdoorNightSightScale == doctest::Approx(1.0f));
+    CHECK(fixed.indoorNightSightScale == doctest::Approx(0.20f));
+    CHECK(fixed.lightExposureBonus == doctest::Approx(1.5f));
+    CHECK(fixed.vehicleLightRadius == doctest::Approx(1.0f));
+}
+
+TEST_CASE("M37-T4 夜间黑暗缩短视觉发现距离，光源暴露回升") {
+    PercRig rig;
+    const ecs::Entity z = rig.AddZombie(5.5f, 5.5f, ecs::Direction::Down);
+    const ecs::Entity p = rig.AddPlayer(5.5f, 16.5f);  // 正前方 11 格
+    const std::uint64_t playerId = rig.world.IdOf(p).id;
+
+    rig.SetPlayerLight(p, 0.55f, 0.0f);  // 深夜无光：12×0.55=6.6
+    rig.Tick();
+    CHECK(rig.Ai(z).targetId == 0u);
+
+    rig.SetPlayerLight(p, 0.95f, 0.9f);  // 强光暴露：12×0.95=11.4
+    rig.Tick();
+    CHECK(rig.Ai(z).targetId == playerId);
+}
+
+TEST_CASE("M37-T4 潜行与光源叠乘：暗处蹲下隐藏，强光下仍被发现") {
+    PercRig rig;
+    const ecs::Entity z = rig.AddZombie(5.5f, 5.5f, ecs::Direction::Down);
+    const ecs::Entity p = rig.AddPlayer(5.5f, 12.5f);  // 正前方 7 格
+    const std::uint64_t playerId = rig.world.IdOf(p).id;
+    rig.SetPlayerStealth(p, true, 0.65f);
+
+    // 12×0.55×0.65=4.29：暗处蹲下不可见
+    rig.SetPlayerLight(p, 0.55f, 0.0f);
+    rig.Tick();
+    CHECK(rig.Ai(z).targetId == 0u);
+
+    // 12×0.95×0.65=7.41：强光抵消部分黑暗，蹲下仍被看见
+    rig.SetPlayerLight(p, 0.95f, 0.9f);
+    rig.Tick();
+    CHECK(rig.Ai(z).targetId == playerId);
+    CHECK(rig.Ai(z).status == ecs::AiStatus::Chase);
+
+    // 近距全向感知不受黑暗影响：2 格背后仍可见
+    rig.Pos(p).y = 3.5f;
+    rig.SetPlayerLight(p, 0.15f, 0.0f);
+    rig.Tick();
+    CHECK(rig.Ai(z).targetId == playerId);
 }

@@ -67,7 +67,7 @@
 
 沿用 `docs/mapformat.md`：
 
-- `z=0..7`；`floor` 是地面层，`wall`/`furniture`/`item`/`mark` 是对象层；
+- `z=-1..7`（T9 地下室到 7 层）；`floor` 是地面层，`wall`/`furniture`/`item`/`mark` 是对象层；
 - 地面走 stage 0 批，其它对象和实体走全局画家序；
 - 同格排序依次由 `z`、对角线、`x`、层序决定，实体再用 StableId 决胜；
 - 树、墙等高物体不要靠“负 offset”伪造遮挡，使用正确层高和锚点。
@@ -87,6 +87,8 @@
 - 尸体：`corpse.placeholder`；
 - 场景：`object.tree` / `object.workbench` / `object.campfire` /
   `object.crate` / `object.locker` / `object.bed` / `decor.grass_tuft`；
+- 垂直楼梯（M38-T2）：`object.stairs_bottom_n` / `object.stairs_bottom_w` /
+  `object.stairs_top_n` / `object.stairs_top_w`（自制占位，不复制 PZ 素材）；
 - 物品：`item.<id>`，id 与 `assets/items.json` 一致；
 - 投射物/特效：`projectile.bullet` / `effect.impact`。
 

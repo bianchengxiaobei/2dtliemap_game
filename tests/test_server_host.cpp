@@ -6,7 +6,10 @@
 
 #include "characters/components/CharacterComponents.h"
 #include "ecs/components/CommonComponents.h"
+#include "game/FireComponents.h"
+#include "game/HomesteadComponents.h"
 #include "game/WorldSimulation.h"
+#include "items/ItemComponents.h"
 #include "server/ServerHost.h"
 #include "world/ChunkManager.h"
 
@@ -69,6 +72,51 @@ TEST_CASE("M13 ServerHost：无窗口初始化并推进权威模拟") {
     host.RunForTicks(4);
     const auto& velocity = registry.get<zl::ecs::Velocity>(player);
     CHECK((velocity.x != 0.0f || velocity.y != 0.0f));
+
+    // M37-T4：服务器夜间写入每玩家光照感知快照；手持光源提高暴露和有效视距。
+    const auto* darkLight = registry.try_get<zl::ecs::LightExposure>(player);
+    REQUIRE(darkLight != nullptr);
+    const float darkSightScale = darkLight->sightScale;
+    CHECK(darkSightScale < 0.8f);
+    CHECK(darkLight->exposure == doctest::Approx(0.0f));
+
+    // 泛光灯/火光按距离增加暴露；移除后回到暗处。
+    const zl::ecs::Entity floodlight = host.Simulation().Ecs().Create();
+    registry.emplace<zl::ecs::Position>(floodlight, zl::ecs::Position{70.5f, 24.5f, 0});
+    registry.emplace<zl::ecs::Floodlight>(floodlight, zl::ecs::Floodlight{true, true});
+    host.RunForTicks(1);
+    const auto* floodLit = registry.try_get<zl::ecs::LightExposure>(player);
+    REQUIRE(floodLit != nullptr);
+    CHECK(floodLit->exposure > 0.3f);
+    CHECK(floodLit->sightScale > darkSightScale);
+    registry.destroy(floodlight);
+    host.RunForTicks(1);
+    CHECK(registry.get<zl::ecs::LightExposure>(player).exposure ==
+          doctest::Approx(0.0f));
+
+    const zl::ecs::Entity fire = host.Simulation().Ecs().Create();
+    registry.emplace<zl::ecs::Position>(fire, zl::ecs::Position{70.5f, 24.5f, 0});
+    registry.emplace<zl::ecs::FireAnchor>(fire, zl::ecs::FireAnchor{70, 24, 0});
+    auto& fireSource = registry.emplace<zl::ecs::FireSource>(fire);
+    fireSource.phase = zl::ecs::FirePhase::Burning;
+    fireSource.heatRadius = 3.0f;
+    host.RunForTicks(1);
+    const auto* fireLit = registry.try_get<zl::ecs::LightExposure>(player);
+    REQUIRE(fireLit != nullptr);
+    CHECK(fireLit->exposure > 0.05f);
+    CHECK(fireLit->sightScale > darkSightScale);
+    registry.destroy(fire);
+    host.RunForTicks(1);
+
+    zl::ecs::Equipment equipment;
+    equipment.slots[static_cast<std::size_t>(zl::ecs::EquipSlot::PrimaryHand)] =
+        zl::ecs::ItemInstance{"flashlight", 1, 0.8f, 1};
+    registry.emplace_or_replace<zl::ecs::Equipment>(player, equipment);
+    host.RunForTicks(1);
+    const auto* lit = registry.try_get<zl::ecs::LightExposure>(player);
+    REQUIRE(lit != nullptr);
+    CHECK(lit->exposure > 0.5f);
+    CHECK(lit->sightScale > darkSightScale);
 
     std::string loadError;
     CHECK_FALSE(host.Simulation().LoadSave("missing-save-for-test", &loadError));

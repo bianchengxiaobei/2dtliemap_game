@@ -107,6 +107,7 @@
             <div id="combat-status" class="needs-status combat-status"></div>
             <div id="stealth-status" class="needs-status stealth-status"></div>
             <div id="ranged-status" class="needs-status ranged-status"></div>
+            <div id="light-status" class="needs-status light-status"></div>
             <div id="throw-status" class="needs-status throw-status"></div>
             <div id="trap-status" class="needs-status trap-status"></div>
             <div id="forage-status" class="needs-status forage-status"></div>

@@ -9,6 +9,7 @@
 
 #include "ai/components/AiComponents.h"
 #include "characters/components/CharacterComponents.h"
+#include "core/Constants.h"
 #include "characters/systems/CombatSystem.h"
 #include "ecs/EcsWorld.h"
 #include "ecs/components/CommonComponents.h"
@@ -758,7 +759,7 @@ FireBurnResolution FireSystem::ResolveBurnedCell(
     const world::ChunkCoord coord = world::ChunkOf(burned.x, burned.y);
     world::Chunk* chunk = FindChunkInWorld(world, coord.cx, coord.cy);
     if (chunk == nullptr || chunk->State() != world::ChunkState::Loaded ||
-        burned.z < 0 || burned.z >= core::kMaxZ) {
+        !core::IsValidZ(burned.z)) {
         return result;
     }
     const world::SquareLocal local = world::SquareLocalOf(burned.x, burned.y);

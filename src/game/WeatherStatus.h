@@ -26,9 +26,11 @@ inline std::string WeatherStatusText(const WeatherState& weather,
         *overlayClass = WeatherSystem::KindClass(weather.kind);
     }
 
+    const char* weatherLabel =
+        weather.thunderStorm ? "雷暴" : WeatherSystem::KindName(weather.kind);
     char text[160];
     std::snprintf(text, sizeof(text), "天气：%s %d°C · 体温 %.1f°C",
-                  WeatherSystem::KindName(weather.kind),
+                  weatherLabel,
                   static_cast<int>(std::lround(weather.ambientC)),
                   static_cast<double>(climate.bodyC));
     std::string out = text;

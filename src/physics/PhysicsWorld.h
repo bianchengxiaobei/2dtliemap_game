@@ -47,7 +47,19 @@ public:
 
     // 传送角色体到目标格（M7-T3 脚本 Player.Teleport）：同步 motion state、清速度与力；
     // z 为楼层（体心 = z*层高 + 胶囊半高，与 CreateCharacterBody 同一约定）。
+    // M38-T3：同时切换楼层碰撞组。
     void TeleportBody(btRigidBody* body, float gridX, float gridY, int z);
+
+    // M38-T3：只切换动态体的楼层碰撞组，不移动体；调用方需同步 Position 与
+    // TeleportBody（T4 楼梯完成时二者一起用）。同层动态/静态互相碰撞，跨层不碰撞。
+    void SetBodyFloor(btRigidBody* body, int z);
+
+    // M38-T3 回退：false 时 BuildChunkStatics 只生成 z=0；默认 true。
+    void SetBuildAllFloors(bool enabled);
+    bool BuildAllFloors() const;
+    // M38-T9 回退：false 时不生成 z<0 的静态体；默认 true。
+    void SetBuildBasement(bool enabled);
+    bool BuildBasement() const;
 
     // ---- 静态体（墙/家具/树，按 chunk 批量生成/卸载）----
 

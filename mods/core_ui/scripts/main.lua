@@ -151,6 +151,14 @@ local function refresh_hud()
                    ranged_status ~= "" and "block" or "none")
     UI.SetClass(HUD_DOC, "ranged-status", "status-warn", ranged_tone == "warn")
     UI.SetClass(HUD_DOC, "ranged-status", "status-fail", ranged_tone == "fail")
+    local light_status = s.lightStatus or ""
+    local light_tone = s.lightTone or "info"
+    UI.SetText(HUD_DOC, "light-status", light_status)
+    UI.SetProperty(HUD_DOC, "light-status", "display",
+                   light_status ~= "" and "block" or "none")
+    UI.SetClass(HUD_DOC, "light-status", "status-ok", light_tone == "ok")
+    UI.SetClass(HUD_DOC, "light-status", "status-warn", light_tone == "warn")
+    UI.SetClass(HUD_DOC, "light-status", "status-fail", light_tone == "fail")
     local throw_status = s.throwStatus or ""
     local throw_tone = s.throwTone or "info"
     UI.SetText(HUD_DOC, "throw-status", throw_status)

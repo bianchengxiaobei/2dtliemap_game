@@ -24,7 +24,7 @@ struct CompanionConfig;
 struct TrapDefsConfig;
 struct VehicleModsConfig;
 
-inline constexpr std::uint32_t kContentHashVersion = 23;
+inline constexpr std::uint32_t kContentHashVersion = 25;
 
 std::uint64_t ComputeContentHash(
     const items::ItemRegistry& items, const items::RecipeRegistry& recipes,

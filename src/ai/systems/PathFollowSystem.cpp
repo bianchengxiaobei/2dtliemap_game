@@ -18,6 +18,8 @@ constexpr float kAiDefaultSpeed = 2.0f;  // 无 LocalControl 实体的跟随速�
 // M4-T7：卡住检测窗口——窗口内位移小于阈值 → 从当前位置重寻路
 constexpr float kStuckCheckSeconds = 1.2f;
 constexpr float kStuckMinMoveSq = 0.2f * 0.2f;  // (格/窗口)²
+// M38-T5：跨层过渡/端点在限定时间内没有启动 → 回同层重试，避免永久冻结。
+constexpr float kVerticalWaitSeconds = 1.2f;
 
 namespace ecs = zl::ecs;
 
@@ -31,12 +33,14 @@ void ApplyResult(ecs::EcsWorld& world, const ecs::Entity e, ecs::PathRequest& re
             follow.waypoints.clear();
             follow.waypoints.reserve(result.path.cells.size());
             for (const GridCell& cell : result.path.cells) {
-                follow.waypoints.push_back(ecs::Waypoint{static_cast<float>(cell.x) + 0.5f,
-                                                         static_cast<float>(cell.y) + 0.5f});
+                follow.waypoints.push_back(
+                    ecs::Waypoint{static_cast<float>(cell.x) + 0.5f,
+                                  static_cast<float>(cell.y) + 0.5f, cell.z});
             }
             follow.index = 0;
             follow.status = ecs::PathStatus::Following;
             follow.stuckTimer = 0.0f;
+            follow.verticalWaitTimer = 0.0f;
             if (const auto* position = registry.try_get<ecs::Position>(e);
                 position != nullptr) {
                 follow.anchorX = position->x;  // 进度跟踪基准 = 当前位置
@@ -119,9 +123,10 @@ void PathFollowSystem::Update(ecs::EcsWorld& world, float dt) {
                 request.state = ecs::PathStatus::Failed;
                 return;
             }
-            request.queryId = m_service->Submit(static_cast<int>(std::floor(position.x)),
-                                                static_cast<int>(std::floor(position.y)),
-                                                request.goalX, request.goalY);
+            request.queryId = m_service->Submit(
+                static_cast<int>(std::floor(position.x)),
+                static_cast<int>(std::floor(position.y)), position.z, request.goalX,
+                request.goalY, request.goalZ);
             request.state = ecs::PathStatus::Pending;
         });
 
@@ -166,6 +171,12 @@ void PathFollowSystem::Update(ecs::EcsWorld& world, float dt) {
             if (follow.status != ecs::PathStatus::Following) {
                 return;  // Arrived/Failed/None：不再触碰意图（避免覆盖后续输入）
             }
+            // M38-T5：过渡期间由 VerticalTraversalSystem 接管位置/意图；完成后
+            // position.z 已切换，下一 tick 从当前 waypoint 继续跟随。
+            if (const auto* traversal = registry.try_get<ecs::VerticalTraversal>(e);
+                traversal != nullptr && traversal->active) {
+                return;
+            }
 
             // M4-T7：卡住检测——窗口内位移过小 → 标记重寻路（下 tick 走阶段 2 重新提交）
             follow.stuckTimer += edt;
@@ -187,9 +198,53 @@ void PathFollowSystem::Update(ecs::EcsWorld& world, float dt) {
             // 连续消费已到达的路点（低速大步长时一 tick 可跨多个）
             while (follow.index < follow.waypoints.size()) {
                 const ecs::Waypoint& waypoint = follow.waypoints[follow.index];
+                if (waypoint.z != position.z) {
+                    // 下一 waypoint 在另一层：停在楼梯端点，向 T4 权威系统发
+                    // 强制请求；resumePath 让过渡完成后继续消费剩余路点。
+                    if (intent != nullptr) {
+                        intent->x = 0.0f;
+                        intent->y = 0.0f;
+                    }
+                    follow.verticalWaitTimer += edt;
+                    if (follow.verticalWaitTimer >= kVerticalWaitSeconds) {
+                        follow.status = ecs::PathStatus::Failed;
+                        follow.waypoints.clear();
+                        follow.index = 0;
+                        follow.verticalWaitTimer = 0.0f;
+                        if (auto* vertical =
+                                registry.try_get<ecs::VerticalTraversalRequest>(e);
+                            vertical != nullptr) {
+                            vertical->pending = false;
+                            vertical->resumePath = false;
+                        }
+                        if (request != nullptr) {
+                            request->state = ecs::PathStatus::Failed;
+                            request->goalZ = position.z;  // 回到同层重试
+                            request->newRequest = true;
+                        }
+                        ZL_TRACE(kLogModule, "楼梯等待超时，回到同层重试：稳定 ID {}",
+                                 world.IdOf(e).id);
+                        return;
+                    }
+                    if (request != nullptr &&
+                        request->state == ecs::PathStatus::Following) {
+                        auto& vertical =
+                            registry.get_or_emplace<ecs::VerticalTraversalRequest>(e);
+                        vertical.pending = true;
+                        vertical.resumePath = true;
+                    }
+                    return;
+                }
+                follow.verticalWaitTimer = 0.0f;
                 const float dx = waypoint.x - position.x;
                 const float dy = waypoint.y - position.y;
-                if (dx * dx + dy * dy <= follow.reachRadius * follow.reachRadius) {
+                float reachRadius = follow.reachRadius;
+                // 跨层前的最后一个路点要更靠近格中心，确保进入 T4 triggerRadius。
+                if (follow.index + 1 < follow.waypoints.size() &&
+                    follow.waypoints[follow.index + 1].z != position.z) {
+                    reachRadius = std::min(reachRadius, 0.15f);
+                }
+                if (dx * dx + dy * dy <= reachRadius * reachRadius) {
                     ++follow.index;
                     continue;
                 }

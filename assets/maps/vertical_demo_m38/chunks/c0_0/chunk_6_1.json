@@ -1,0 +1,139 @@
+{
+ "cx": 6,
+ "cy": 1,
+ "floors": [
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggw"
+ ],
+ "objects": [
+  {
+   "x": 8,
+   "y": 8,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 8,
+   "y": 8,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 8,
+   "y": 8,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 9,
+   "y": 8,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 9,
+   "y": 8,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 9,
+   "y": 8,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 8,
+   "y": 9,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 8,
+   "y": 9,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 8,
+   "y": 9,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 9,
+   "y": 9,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 9,
+   "y": 9,
+   "z": 0,
+   "layer": "furniture",
+   "sprite": "object.stairs_top_n"
+  },
+  {
+   "x": 9,
+   "y": 9,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  }
+ ],
+ "rooms": [
+  {
+   "x": 9,
+   "y": 9,
+   "w": 1,
+   "h": 1,
+   "id": 1,
+   "name": "m38_house_ground"
+  },
+  {
+   "x": 9,
+   "y": 9,
+   "w": 1,
+   "h": 1,
+   "id": 2,
+   "name": "m38_house_upper",
+   "z": 1
+  },
+  {
+   "x": 9,
+   "y": 9,
+   "w": 1,
+   "h": 1,
+   "id": 3,
+   "name": "m38_house_basement",
+   "z": -1
+  }
+ ]
+}

@@ -5,6 +5,8 @@
 #include <string_view>
 #include <utility>
 
+#include "core/Constants.h"
+
 namespace zl::net {
 namespace {
 
@@ -152,8 +154,8 @@ std::vector<std::uint8_t> EncodeWorldSound(const WorldSoundEvent& sound,
     }
     if (!ValidFinite(sound.x, -1000000.0f, 1000000.0f) ||
         !ValidFinite(sound.y, -1000000.0f, 1000000.0f) ||
-        !ValidFinite(sound.radius, 0.0f, 1024.0f) || sound.z < 0 ||
-        sound.z > 8) {
+        !ValidFinite(sound.radius, 0.0f, 1024.0f) ||
+        !core::IsValidZ(sound.z)) {
         SetError(error, "世界声音位置或半径非法");
         return {};
     }
@@ -171,7 +173,8 @@ std::vector<std::uint8_t> EncodeWorldSound(const WorldSoundEvent& sound,
     PutU64(bytes, sound.sourcePlayerStableId);
     PutF32(bytes, sound.x);
     PutF32(bytes, sound.y);
-    PutU32(bytes, static_cast<std::uint32_t>(sound.z));
+    PutU32(bytes, static_cast<std::uint32_t>(
+                      static_cast<std::int32_t>(sound.z)));
     PutF32(bytes, sound.radius);
     PutU16(bytes, static_cast<std::uint16_t>(sound.clip.size()));
     bytes.insert(bytes.end(), sound.clip.begin(), sound.clip.end());
@@ -228,9 +231,10 @@ bool DecodeWorldSound(std::span<const std::uint8_t> bytes,
         SetError(error, "世界声音类型非法");
         return false;
     }
+    const int signedZ = static_cast<std::int32_t>(z);
     if (!ValidFinite(x, -1000000.0f, 1000000.0f) ||
         !ValidFinite(y, -1000000.0f, 1000000.0f) ||
-        !ValidFinite(radius, 0.0f, 1024.0f) || z > 8) {
+        !ValidFinite(radius, 0.0f, 1024.0f) || !core::IsValidZ(signedZ)) {
         SetError(error, "世界声音位置或半径非法");
         return false;
     }
@@ -245,7 +249,7 @@ bool DecodeWorldSound(std::span<const std::uint8_t> bytes,
     decoded.sourcePlayerStableId = source;
     decoded.x = x;
     decoded.y = y;
-    decoded.z = static_cast<int>(z);
+    decoded.z = signedZ;
     decoded.radius = radius;
     if (!reader.Bytes(clipLength, &decoded.clip) || !reader.AtEnd()) {
         SetError(error, "世界声音 clip 长度非法");

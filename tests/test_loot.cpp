@@ -703,3 +703,32 @@ TEST_CASE("M14-T5 LootContainer 存档往") {
     CHECK(bag->items[0].count == 2);
     CHECK(bag->items[0].condition == doctest::Approx(0.75f));
 }
+
+TEST_CASE("M38-T6 服务器搜刮拒绝跨层容器") {
+    Fixture fixture;
+    ecs::EcsWorld world;
+    const ecs::Entity player = world.CreateWithStableId(7);
+    entt::registry& registry = world.Registry();
+    registry.emplace<ecs::Position>(player, ecs::Position{10.0f, 20.0f, 0});
+    registry.emplace<ecs::Container>(player, ecs::Container{{}, 50.0f});
+    const ecs::Entity crate = game::SpawnLootContainer(
+        world, fixture.loot, "test_crate", 10.5f, 20.5f, 1, "object.crate");
+    REQUIRE(static_cast<bool>(crate != entt::null));
+
+    items::RecipeRegistry recipes;
+    game::InventoryServiceOptions options;
+    options.lootTables = &fixture.loot;
+    game::PlayerInventoryService service(world, fixture.items, recipes, nullptr,
+                                         nullptr, options);
+    const game::InventoryResult crossFloor =
+        service.SearchLoot(player, world.IdOf(crate).id);
+    CHECK_FALSE(crossFloor.ok);
+    CHECK(crossFloor.message.find("层") != std::string::npos);
+    CHECK_FALSE(registry.get<ecs::LootContainer>(crate).searched);
+
+    registry.get<ecs::Position>(player).z = 1;
+    const game::InventoryResult sameFloor =
+        service.SearchLoot(player, world.IdOf(crate).id);
+    CHECK(sameFloor.ok);
+    CHECK(registry.get<ecs::LootContainer>(crate).searched);
+}

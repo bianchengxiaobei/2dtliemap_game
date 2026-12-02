@@ -1050,7 +1050,7 @@ int SettlementNpcSystem::CountRaiders(ecs::EcsWorld& world,
 
 ecs::Entity SettlementNpcSystem::FindNearestGuard(ecs::EcsWorld& world,
                                                   std::string_view id,
-                                                  float x, float y) const {
+                                                  float x, float y, int z) const {
     ecs::Entity best = ecs::EcsWorld::kNull;
     float bestDistSq = std::numeric_limits<float>::max();
     entt::registry& registry = world.Registry();
@@ -1059,7 +1059,8 @@ ecs::Entity SettlementNpcSystem::FindNearestGuard(ecs::EcsWorld& world,
             const ecs::Position& position, const ecs::Health& health) {
             if (npc.settlementId != id ||
                 npc.kind != SettlementNpcKind::Guard ||
-                health.current <= 0.0f || !world.Alive(entity)) {
+                health.current <= 0.0f || !world.Alive(entity) ||
+                position.z != z) {
                 return;
             }
             const float distanceSq =
@@ -1074,7 +1075,7 @@ ecs::Entity SettlementNpcSystem::FindNearestGuard(ecs::EcsWorld& world,
 
 ecs::Entity SettlementNpcSystem::FindNearestRaider(ecs::EcsWorld& world,
                                                    std::string_view id,
-                                                   float x, float y) const {
+                                                   float x, float y, int z) const {
     ecs::Entity best = ecs::EcsWorld::kNull;
     float bestDistSq = std::numeric_limits<float>::max();
     entt::registry& registry = world.Registry();
@@ -1082,7 +1083,7 @@ ecs::Entity SettlementNpcSystem::FindNearestRaider(ecs::EcsWorld& world,
         [&](const ecs::Entity entity, const SettlementRaidZombie& raid,
             const ecs::Position& position, const ecs::Health& health) {
             if (raid.settlementId != id || health.current <= 0.0f ||
-                !world.Alive(entity)) {
+                !world.Alive(entity) || position.z != z) {
                 return;
             }
             const float distanceSq =
@@ -1097,10 +1098,10 @@ ecs::Entity SettlementNpcSystem::FindNearestRaider(ecs::EcsWorld& world,
 
 ecs::Entity SettlementNpcSystem::FindNearestThreat(ecs::EcsWorld& world,
                                                    std::string_view id,
-                                                   float x, float y,
+                                                   float x, float y, int z,
                                                    float radius) const {
     const ecs::Entity raid =
-        FindNearestRaider(world, id, x, y);
+        FindNearestRaider(world, id, x, y, z);
     if (raid != ecs::EcsWorld::kNull) {
         return raid;
     }
@@ -1112,6 +1113,7 @@ ecs::Entity SettlementNpcSystem::FindNearestThreat(ecs::EcsWorld& world,
         [&](const ecs::Entity entity, const ecs::AiState&,
             const ecs::Position& position, const ecs::Health& health) {
             if (health.current <= 0.0f || !world.Alive(entity) ||
+                position.z != z ||
                 registry.any_of<SettlementNpc, ecs::FriendlyNpc, ecs::Animal>(
                     entity) ||
                 registry.all_of<ecs::NoCombatTarget>(entity)) {
@@ -1133,6 +1135,12 @@ void SettlementNpcSystem::Attack(ecs::EcsWorld& world, ecs::Entity source,
         return;
     }
     entt::registry& registry = world.Registry();
+    const auto* sourcePosition = registry.try_get<ecs::Position>(source);
+    const auto* targetPosition = registry.try_get<ecs::Position>(target);
+    if (sourcePosition == nullptr || targetPosition == nullptr ||
+        sourcePosition->z != targetPosition->z) {
+        return;
+    }
     const auto* targetHealth = registry.try_get<ecs::Health>(target);
     if (targetHealth == nullptr || targetHealth->current <= 0.0f) {
         return;
@@ -1296,7 +1304,7 @@ void SettlementNpcSystem::UpdateRaiders(ecs::EcsWorld& world,
 
             const ecs::Entity guard =
                 guardsFight ? FindNearestGuard(world, def.id, position.x,
-                                               position.y)
+                                               position.y, position.z)
                             : ecs::EcsWorld::kNull;
             float targetX = def.centerX;
             float targetY = def.centerY;
@@ -1650,7 +1658,7 @@ void SettlementNpcSystem::Update(ecs::EcsWorld& world, float dt, int hour,
 
             if (npc.activity == NpcActivity::Defend) {
                 const ecs::Entity raider = FindNearestThreat(
-                    world, def->id, position.x, position.y,
+                    world, def->id, position.x, position.y, position.z,
                     def->safeRadius + std::max(0.0f, def->defense.guardEngageRadius));
                 if (raider != ecs::EcsWorld::kNull) {
                     const auto* raiderPosition =

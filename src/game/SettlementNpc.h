@@ -224,11 +224,11 @@ private:
     void Attack(ecs::EcsWorld& world, ecs::Entity source, ecs::Entity target,
                 float damage, ecs::DamageType type);
     ecs::Entity FindNearestGuard(ecs::EcsWorld& world, std::string_view id,
-                                 float x, float y) const;
+                                 float x, float y, int z) const;
     ecs::Entity FindNearestRaider(ecs::EcsWorld& world, std::string_view id,
-                                  float x, float y) const;
+                                  float x, float y, int z) const;
     ecs::Entity FindNearestThreat(ecs::EcsWorld& world, std::string_view id,
-                                  float x, float y, float radius) const;
+                                  float x, float y, int z, float radius) const;
     int CountGuards(ecs::EcsWorld& world, std::string_view id,
                     bool aliveOnly) const;
     int CountRaiders(ecs::EcsWorld& world, std::string_view id) const;

@@ -776,3 +776,24 @@ TEST_CASE("M34-F4-T3 陷阱局部扫描与上限") {
     CHECK(centersStats.centers == game::kMaxTrapScanCenters);
     CHECK(centersStats.limited);
 }
+
+TEST_CASE("M38-T6 陷阱只触发同层目标") {
+    game::TrapDef def;
+    def.id = "bear_trap";
+    def.radius = 1.5f;
+    def.triggerMask = game::kTrapTriggerZombie;
+    ecs::EcsWorld world;
+    const ecs::Entity lower = world.Create();
+    const ecs::Entity upper = world.Create();
+    std::vector<game::TrapTargetCandidate> targets{
+        {lower, 5.5f, 5.5f, 0, game::TrapTargetKind::Zombie},
+        {upper, 5.5f, 5.5f, 1, game::TrapTargetKind::Zombie}};
+    game::TrapTargetKind kind = game::TrapTargetKind::None;
+    CHECK(game::FindTrapTarget(targets, ecs::Position{5.5f, 5.5f, 0}, def,
+                               &kind) == lower);
+    CHECK(kind == game::TrapTargetKind::Zombie);
+    kind = game::TrapTargetKind::None;
+    CHECK(game::FindTrapTarget(targets, ecs::Position{5.5f, 5.5f, 1}, def,
+                               &kind) == upper);
+    CHECK(kind == game::TrapTargetKind::Zombie);
+}

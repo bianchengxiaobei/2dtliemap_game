@@ -170,6 +170,9 @@ InventoryResult PlayerInventoryService::Pickup(ecs::Entity player,
         instance == nullptr) {
         return Fail("地面物品不存在");
     }
+    if (itemPosition->z != playerPosition->z) {
+        return Fail("物品不在同一层");
+    }
     const float dx = itemPosition->x - playerPosition->x;
     const float dy = itemPosition->y - playerPosition->y;
     if (dx * dx + dy * dy > m_options.inventoryRange * m_options.inventoryRange) {
@@ -552,6 +555,9 @@ InventoryResult PlayerInventoryService::EquipBag(ecs::Entity player, int index,
     }
     ecs::ItemInstance one = entry;
     one.count = 1;
+    if (def->light.has_value()) {
+        one.loadedAmmo = 0;
+    }
     ecs::ItemInstance removed;
     if (!items::TakeAt(*container, static_cast<std::size_t>(index), 1, &removed)) {
         return Fail("物品取出失败");
@@ -720,6 +726,9 @@ InventoryResult PlayerInventoryService::EquipLoot(ecs::Entity player,
         itemPosition == nullptr) {
         return Fail("地面物品不存在");
     }
+    if (itemPosition->z != playerPosition->z) {
+        return Fail("物品不在同一层");
+    }
     const float dx = itemPosition->x - playerPosition->x;
     const float dy = itemPosition->y - playerPosition->y;
     if (dx * dx + dy * dy > m_options.inventoryRange * m_options.inventoryRange) {
@@ -776,6 +785,9 @@ InventoryResult PlayerInventoryService::SearchLoot(ecs::Entity player,
         !registry.all_of<ecs::Container>(source)) {
         return Fail("容器不存在");
     }
+    if (sourcePosition->z != playerPosition->z) {
+        return Fail("容器不在同一层");
+    }
     const float dx = sourcePosition->x - playerPosition->x;
     const float dy = sourcePosition->y - playerPosition->y;
     if (dx * dx + dy * dy >
@@ -824,6 +836,9 @@ InventoryResult PlayerInventoryService::TakeLootContainer(
         !registry.all_of<ecs::LootContainer>(source)) {
         return Fail("容器不存在");
     }
+    if (sourcePosition->z != playerPosition->z) {
+        return Fail("容器不在同一层");
+    }
     const float dx = sourcePosition->x - playerPosition->x;
     const float dy = sourcePosition->y - playerPosition->y;
     if (dx * dx + dy * dy >
@@ -871,6 +886,9 @@ InventoryResult PlayerInventoryService::EquipLootContainer(
         sourcePosition == nullptr ||
         !registry.all_of<ecs::LootContainer>(source)) {
         return Fail("容器不存在");
+    }
+    if (sourcePosition->z != playerPosition->z) {
+        return Fail("容器不在同一层");
     }
     const float dx = sourcePosition->x - playerPosition->x;
     const float dy = sourcePosition->y - playerPosition->y;

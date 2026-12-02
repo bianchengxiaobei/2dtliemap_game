@@ -316,7 +316,7 @@ bool CaptureComponents(entt::registry& registry, entt::entity entity,
                        std::string* error) {
     const auto* position = registry.try_get<ecs::Position>(entity);
     if (position == nullptr || !Finite(position->x) || !Finite(position->y) ||
-        position->z < 0 || position->z >= core::kMaxZ) {
+        !core::IsValidZ(position->z)) {
         SetError(error, "复制实体位置非法");
         return false;
     }
@@ -427,6 +427,9 @@ bool CaptureComponents(entt::registry& registry, entt::entity entity,
             bytes.insert(bytes.end(), item.defId.begin(), item.defId.end());
             PutU16(bytes, static_cast<std::uint16_t>(item.count));
             PutF32(bytes, item.condition);
+            // M37-T3：光源复用 loadedAmmo 表示开关，远端需要看到开关状态。
+            PutU16(bytes, static_cast<std::uint16_t>(
+                              std::clamp(item.loadedAmmo, 0, 9999)));
         }
         components->push_back(
             MakeComponent(kReplicationEquipment, std::move(bytes)));
@@ -1493,7 +1496,7 @@ bool EntityReplicationClient::DecodePatch(const net::ReplicatedEntity& entity,
             if (!reader.F32(&decoded.position.x) || !reader.F32(&decoded.position.y) ||
                 !reader.I32(&decoded.position.z) || !reader.AtEnd() ||
                 !Finite(decoded.position.x) || !Finite(decoded.position.y) ||
-                decoded.position.z < 0 || decoded.position.z >= core::kMaxZ) {
+                !core::IsValidZ(decoded.position.z)) {
                 SetError(error, "复制 Position 负载非法");
                 return false;
             }
@@ -1570,14 +1573,17 @@ bool EntityReplicationClient::DecodePatch(const net::ReplicatedEntity& entity,
                 }
                 ecs::ItemInstance item;
                 std::uint16_t count = 0;
+                std::uint16_t loadedAmmo = 0;
                 if (!reader.String(&item.defId, 128) || !reader.U16(&count) ||
-                    !reader.F32(&item.condition) || count == 0 || count > 9999 ||
-                    !Finite(item.condition) || item.condition < 0.0f ||
-                    item.condition > 1.0f) {
+                    !reader.F32(&item.condition) || !reader.U16(&loadedAmmo) ||
+                    count == 0 || count > 9999 || !Finite(item.condition) ||
+                    item.condition < 0.0f || item.condition > 1.0f ||
+                    loadedAmmo > 9999) {
                     SetError(error, "复制 Equipment 负载非法");
                     return false;
                 }
                 item.count = static_cast<int>(count);
+                item.loadedAmmo = static_cast<int>(loadedAmmo);
                 slot = std::move(item);
             }
             if (!reader.AtEnd()) {
@@ -2077,7 +2083,7 @@ bool EntityReplicationClient::DecodePatch(const net::ReplicatedEntity& entity,
                 decoded.fireAnchor.x > 1000000 ||
                 decoded.fireAnchor.y < -1000000 ||
                 decoded.fireAnchor.y > 1000000 ||
-                decoded.fireAnchor.z < 0 || decoded.fireAnchor.z >= 16 ||
+                !core::IsValidZ(decoded.fireAnchor.z) ||
                 !reader.AtEnd()) {
                 SetError(error, "复制 FireSource 负载非法");
                 return false;

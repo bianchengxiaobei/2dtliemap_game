@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -440,45 +441,45 @@ TEST_CASE("M10-T2 ChunkDiffStore 只写改动 chunk 到 world/chunk_x_y.bin") {
     CHECK(error.empty());
     CHECK(loaded.squares.size() == diff.squares.size());
 
-    world::Chunk target(0, 0);
-    MakeBaseChunk(target);
-    CHECK(store.LoadAndApply(0, 0, target, &error) ==
+    auto target = std::make_unique<world::Chunk>(0, 0);
+    MakeBaseChunk(*target);
+    CHECK(store.LoadAndApply(0, 0, *target, &error) ==
           save::ChunkDiffStore::LoadResult::Loaded);
     CHECK(error.empty());
-    CHECK(target.Square(2, 2, 0).RoomId() == 8);
-    CHECK(target.Square(3, 3, 0).Layer(world::SquareLayer::Item).size() == 1u);
-    REQUIRE(target.Square(4, 4, 0).Layer(world::SquareLayer::Furniture).size() ==
+    CHECK(target->Square(2, 2, 0).RoomId() == 8);
+    CHECK(target->Square(3, 3, 0).Layer(world::SquareLayer::Item).size() == 1u);
+    REQUIRE(target->Square(4, 4, 0).Layer(world::SquareLayer::Furniture).size() ==
             1u);
-    CHECK(target.Square(4, 4, 0)
+    CHECK(target->Square(4, 4, 0)
               .Layer(world::SquareLayer::Furniture)[0]
               .hp == doctest::Approx(60.0f));
 
     // 未改动 chunk 不落盘
-    world::Chunk clean(1, 0);
-    MakeBaseChunk(clean);
-    REQUIRE(store.SaveChunk(clean, &error));
+    auto clean = std::make_unique<world::Chunk>(1, 0);
+    MakeBaseChunk(*clean);
+    REQUIRE(store.SaveChunk(*clean, &error));
     CHECK_FALSE(store.Exists(1, 0));
 
     // 只是被非 const 访问（dirty=true）但内容未变，也不应写文件
-    world::Chunk touched(2, 0);
-    MakeBaseChunk(touched);
-    (void)touched.Square(0, 0, 0);
-    CHECK(touched.IsDirty());
-    REQUIRE(store.SaveChunk(touched, &error));
+    auto touched = std::make_unique<world::Chunk>(2, 0);
+    MakeBaseChunk(*touched);
+    (void)touched->Square(0, 0, 0);
+    CHECK(touched->IsDirty());
+    REQUIRE(store.SaveChunk(*touched, &error));
     CHECK_FALSE(store.Exists(2, 0));
 
     // 有旧文件但改动已还原：保存会删除旧 diff
-    world::Chunk reverted(0, 0);
-    MakeBaseChunk(reverted);
-    REQUIRE(store.SaveChunk(reverted, &error));
+    auto reverted = std::make_unique<world::Chunk>(0, 0);
+    MakeBaseChunk(*reverted);
+    REQUIRE(store.SaveChunk(*reverted, &error));
     CHECK_FALSE(store.Exists(0, 0));
     CHECK(error.empty());
 
     // 负坐标路径
-    world::Chunk negative(-1, 2);
-    MakeBaseChunk(negative);
-    negative.Square(2, 2, 0).SetRoomId(9);
-    REQUIRE(store.SaveChunk(negative, &error));
+    auto negative = std::make_unique<world::Chunk>(-1, 2);
+    MakeBaseChunk(*negative);
+    negative->Square(2, 2, 0).SetRoomId(9);
+    REQUIRE(store.SaveChunk(*negative, &error));
     CHECK(store.ChunkPath(-1, 2).filename() == "chunk_-1_2.bin");
     CHECK(store.Exists(-1, 2));
 

@@ -38,7 +38,7 @@ int CountUsableTools(const ecs::Container& container, std::string_view defId);
 // 容器当前总重量（kg）；未知 defId 记 0 并告警
 float TotalWeight(const ecs::Container& container, const ItemRegistry& registry);
 
-// 槽位是否接受该物品类型（M6：主手=武器，躯干=衣物）
+// 槽位是否接受该物品类型（主手=武器/手持光源，躯干=衣物）
 bool SlotAccepts(ecs::EquipSlot slot, ItemType type);
 const char* EquipSlotToString(ecs::EquipSlot slot);
 
@@ -49,6 +49,16 @@ bool Equip(ecs::Equipment& equipment, const ItemRegistry& registry, ecs::EquipSl
 
 // 卸下槽位：成功 true 并移出到 *outRemoved（可为 null）；槽位空返回 false
 bool Unequip(ecs::Equipment& equipment, ecs::EquipSlot slot, ecs::ItemInstance* outRemoved);
+
+// M37-T3：手持光源使用 ItemInstance.condition 作为电量/燃料比例，
+// loadedAmmo 作为开关（0=关，1=开），不新增实例字段。
+bool IsHandheldLightActive(const ItemDef& def, const ecs::ItemInstance& item);
+bool ToggleHandheldLight(ecs::ItemInstance& item, const ItemDef& def);
+// 消耗 seconds 秒电量/燃料；返回实际扣除比例（0~1）。耗尽时自动关闭。
+float DrainHandheldLight(ecs::ItemInstance& item, const ItemDef& def, float seconds);
+// 当前剩余可用秒数；关闭/耗尽/非光源返回 0。
+float HandheldLightRemainingSeconds(const ItemDef& def,
+                                    const ecs::ItemInstance& item);
 
 // M15-T1：命中后磨损主手武器（amount 钳制到 0~1）；返回是否刚刚损坏（condition 降到 0）。
 bool WearEquippedWeapon(ecs::Equipment& equipment, float amount);

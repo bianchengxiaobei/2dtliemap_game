@@ -1,0 +1,906 @@
+{
+ "cx": 7,
+ "cy": 2,
+ "floors": [
+  "wwwwwggggg",
+  "wwwwwggggg",
+  "wwwwwggggg",
+  "wwwwwggggg",
+  "wwwwwggggg",
+  "wwwwwggggg",
+  "wwwwwggggg",
+  "gggggggggg",
+  "gggggggggg",
+  "gggggggggg"
+ ],
+ "objects": [
+  {
+   "x": 0,
+   "y": 0,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 0,
+   "z": 0,
+   "layer": "furniture",
+   "sprite": "object.stairs_bottom_n"
+  },
+  {
+   "x": 0,
+   "y": 0,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 0,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 0,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 0,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 0,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 0,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 0,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 0,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 0,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 0,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 0,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 0,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 6,
+   "y": 0,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 1,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 1,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 1,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 1,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 1,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 1,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 1,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 6,
+   "y": 1,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 2,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 2,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 2,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 2,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 2,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 2,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 2,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 2,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 2,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 2,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 2,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 2,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 6,
+   "y": 2,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 3,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 3,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 3,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 3,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 3,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 3,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 3,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 3,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 3,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 3,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 3,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 3,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 3,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 0,
+   "y": 4,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 4,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 4,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 4,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 4,
+   "z": -1,
+   "layer": "furniture",
+   "sprite": "object.workbench",
+   "solid": true
+  },
+  {
+   "x": 2,
+   "y": 4,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 4,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 4,
+   "z": -1,
+   "layer": "furniture",
+   "sprite": "object.crate"
+  },
+  {
+   "x": 3,
+   "y": 4,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 4,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 4,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 4,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 4,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 4,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 4,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.window_v",
+   "solid": true
+  },
+  {
+   "x": 0,
+   "y": 5,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 5,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 5,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 5,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 5,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 5,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 5,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 5,
+   "z": 0,
+   "layer": "furniture",
+   "sprite": "object.workbench",
+   "solid": true
+  },
+  {
+   "x": 3,
+   "y": 5,
+   "z": 1,
+   "layer": "furniture",
+   "sprite": "object.workbench",
+   "solid": true
+  },
+  {
+   "x": 3,
+   "y": 5,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 5,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 5,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 5,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 5,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 5,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 0,
+   "y": 6,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 0,
+   "y": 6,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 6,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 1,
+   "y": 6,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 6,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 2,
+   "y": 6,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 6,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 3,
+   "y": 6,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 6,
+   "z": -1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 4,
+   "y": 6,
+   "z": 1,
+   "layer": "floor",
+   "sprite": "tile.floor.wood"
+  },
+  {
+   "x": 5,
+   "y": 6,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 6,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 6,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 0,
+   "y": 7,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 0,
+   "y": 7,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 0,
+   "y": 7,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 1,
+   "y": 7,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 1,
+   "y": 7,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.door",
+   "solid": true
+  },
+  {
+   "x": 1,
+   "y": 7,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 2,
+   "y": 7,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 2,
+   "y": 7,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 2,
+   "y": 7,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 3,
+   "y": 7,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 3,
+   "y": 7,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 3,
+   "y": 7,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 4,
+   "y": 7,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 4,
+   "y": 7,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 4,
+   "y": 7,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 7,
+   "z": -1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 7,
+   "z": 0,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  },
+  {
+   "x": 5,
+   "y": 7,
+   "z": 1,
+   "layer": "wall",
+   "sprite": "wall.brick",
+   "solid": true
+  }
+ ],
+ "rooms": [
+  {
+   "x": 0,
+   "y": 0,
+   "w": 5,
+   "h": 7,
+   "id": 1,
+   "name": "m38_house_ground"
+  },
+  {
+   "x": 0,
+   "y": 0,
+   "w": 5,
+   "h": 7,
+   "id": 2,
+   "name": "m38_house_upper",
+   "z": 1
+  },
+  {
+   "x": 0,
+   "y": 0,
+   "w": 5,
+   "h": 7,
+   "id": 3,
+   "name": "m38_house_basement",
+   "z": -1
+  }
+ ]
+}

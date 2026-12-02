@@ -74,7 +74,7 @@ tile.<tileset_name>.<local_tile_id>
 |---|---|---|
 | `zlayer` | string | `floor` / `wall` / `furniture` / `item` / `mark`；优先于按名称推断 |
 | `layer` / `projectLayer` | string | `zlayer` 的别名 |
-| `z` | int | 0..7，缺省 0 |
+| `z` | int | 运行时 -1..7（T9 地下室）；Tiled importer 当前仅 0..7，缺省 0 |
 | `solid` | bool | 该层所有对象默认阻挡；对象自己的 `solid` 优先 |
 
 没有属性时按名称推断（不区分大小写）：
@@ -103,7 +103,7 @@ tile.<tileset_name>.<local_tile_id>
 |---|---|
 | `sprite` | 逻辑名；有 `gid` 时可省略，使用该 tile 的 `sprite` |
 | `zlayer` / `layer` / `projectLayer` | 覆盖对象层 |
-| `z` | 0..7，覆盖对象层 |
+| `z` | 运行时 -1..7；Tiled importer 当前仅 0..7，覆盖对象层 |
 | `solid` | 覆盖对象层/tile 的 solid |
 | `ox`, `oy` | 像素绘制偏移，-4096..4096 |
 | `cellX`, `cellY` | 直接指定格坐标，跳过像素换算 |

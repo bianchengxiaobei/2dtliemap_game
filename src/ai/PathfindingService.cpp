@@ -41,6 +41,10 @@ PathfindingService::PathfindingService(core::TaskScheduler* tasks, MapChunkBound
 
 PathfindingService::~PathfindingService() = default;
 
+void PathfindingService::SetVerticalLinks(std::vector<world::VerticalLink> links) {
+    m_links = std::move(links);
+}
+
 void PathfindingService::OnChunkLoaded(const world::Chunk& chunk) {
     m_chunks[PackKey(chunk.ChunkX(), chunk.ChunkY())] = BuildChunkPassability(chunk);
 }
@@ -49,18 +53,23 @@ void PathfindingService::OnChunkUnloading(int chunkX, int chunkY) {
     m_chunks.erase(PackKey(chunkX, chunkY));
 }
 
-bool PathfindingService::IsPassable(int gx, int gy) const {
+bool PathfindingService::IsPassable(int gx, int gy, int z) const {
+    if (!core::IsValidZ(z)) {
+        return false;
+    }
     const world::ChunkCoord coord = world::ChunkOf(gx, gy);
     const auto it = m_chunks.find(PackKey(coord.cx, coord.cy));
     if (it == m_chunks.end()) {
         return false;  // 未加载 = 未知 = 不可通行（与 PathSnapshot 一致）
     }
     const world::SquareLocal local = world::SquareLocalOf(gx, gy);
-    return !it->second.IsBlocked(local.lx, local.ly);
+    return !it->second.IsBlocked(local.lx, local.ly, z);
 }
 
-std::shared_ptr<PathSnapshot> PathfindingService::BuildSnapshot(int sx, int sy, int gx,
-                                                                int gy) const {
+std::shared_ptr<PathSnapshot> PathfindingService::BuildSnapshot(
+    int sx, int sy, int sz, int gx, int gy, int gz) const {
+    (void)sz;
+    (void)gz;
     const world::ChunkCoord startChunk = world::ChunkOf(sx, sy);
     const world::ChunkCoord goalChunk = world::ChunkOf(gx, gy);
     const int minCX = m_bounds.x0;
@@ -94,10 +103,24 @@ std::shared_ptr<PathSnapshot> PathfindingService::BuildSnapshot(int sx, int sy, 
             // 未缓存（未加载）的 chunk 保持"未填充 = 阻挡"
         }
     }
+    std::vector<world::VerticalLink> links;
+    links.reserve(m_links.size());
+    for (const world::VerticalLink& link : m_links) {
+        if (snapshot->InRegion(link.from.x, link.from.y) &&
+            snapshot->InRegion(link.to.x, link.to.y)) {
+            links.push_back(link);
+        }
+    }
+    snapshot->SetLinks(std::move(links));
     return snapshot;
 }
 
 std::uint64_t PathfindingService::Submit(int startX, int startY, int goalX, int goalY) {
+    return Submit(startX, startY, 0, goalX, goalY, 0);
+}
+
+std::uint64_t PathfindingService::Submit(int startX, int startY, int startZ, int goalX,
+                                         int goalY, int goalZ) {
     const std::uint64_t queryId = m_nextQueryId++;
     {
         std::lock_guard<std::mutex> lock(m_core->statsMutex);
@@ -105,7 +128,8 @@ std::uint64_t PathfindingService::Submit(int startX, int startY, int goalX, int 
         ++m_core->stats.pending;
     }
 
-    std::shared_ptr<PathSnapshot> snapshot = BuildSnapshot(startX, startY, goalX, goalY);
+    std::shared_ptr<PathSnapshot> snapshot =
+        BuildSnapshot(startX, startY, startZ, goalX, goalY, goalZ);
     if (snapshot == nullptr) {
         PathResult result;
         result.queryId = queryId;
@@ -118,8 +142,8 @@ std::uint64_t PathfindingService::Submit(int startX, int startY, int goalX, int 
         }
         std::lock_guard<std::mutex> lock(m_core->resultsMutex);
         m_core->results.push_back(std::move(result));
-        ZL_WARN(kLogModule, "寻路请求越界/超距：({},{}) → ({},{})", startX, startY, goalX,
-                goalY);
+        ZL_WARN(kLogModule, "寻路请求越界/超距：({},{},z{}) → ({},{},z{})", startX,
+                startY, startZ, goalX, goalY, goalZ);
         return queryId;
     }
 
@@ -127,8 +151,10 @@ std::uint64_t PathfindingService::Submit(int startX, int startY, int goalX, int 
     job.queryId = queryId;
     job.startX = startX;
     job.startY = startY;
+    job.startZ = startZ;
     job.goalX = goalX;
     job.goalY = goalY;
+    job.goalZ = goalZ;
     job.snapshot = std::move(snapshot);
     job.options = m_options;
 
@@ -142,8 +168,8 @@ std::uint64_t PathfindingService::Submit(int startX, int startY, int goalX, int 
 }
 
 void PathfindingService::ExecuteQuery(const std::shared_ptr<Core>& core, const QueryJob& job) {
-    AStarResult path =
-        PlanPath(*job.snapshot, job.startX, job.startY, job.goalX, job.goalY, job.options);
+    AStarResult path = PlanPath(*job.snapshot, job.startX, job.startY, job.startZ,
+                                job.goalX, job.goalY, job.goalZ, job.options);
 
     {
         std::lock_guard<std::mutex> lock(core->statsMutex);

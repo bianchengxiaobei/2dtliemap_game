@@ -48,8 +48,10 @@ void PerceptionSystem::PushSound(const core::SoundEvent& sound) {
     m_pendingSounds.push_back(sound);
 }
 
-bool PerceptionSystem::LineOfSight(float px, float py, float tx, float ty) const {
-    if (!m_walkable) {
+bool PerceptionSystem::LineOfSight(float px, float py, int pz, float tx, float ty,
+                                   int tz) const {
+    (void)tz;
+    if (!m_walkable && !m_walkable3d) {
         return true;  // 无阻挡查询：不作视线遮挡（降级）
     }
     const float dx = tx - px;
@@ -63,15 +65,21 @@ bool PerceptionSystem::LineOfSight(float px, float py, float tx, float ty) const
         const float t = static_cast<float>(i) / static_cast<float>(steps);
         const int wx = static_cast<int>(std::floor(px + dx * t));
         const int wy = static_cast<int>(std::floor(py + dy * t));
-        if (!m_walkable(wx, wy)) {
+        const bool walkable = m_walkable3d ? m_walkable3d(wx, wy, pz)
+                                           : m_walkable(wx, wy);
+        if (!walkable) {
             return false;
         }
     }
     return true;
 }
 
-bool PerceptionSystem::CanSee(const Facing* facing, float px, float py, float tx, float ty,
-                              float visibilityScale) const {
+bool PerceptionSystem::CanSee(const Facing* facing, float px, float py, int pz, float tx,
+                              float ty, int tz, float visibilityScale,
+                              float lightSightScale) const {
+    if (pz != tz) {
+        return false;  // M38-T5：不做跨层视觉，避免隔楼板透视
+    }
     const float dx = tx - px;
     const float dy = ty - py;
     const float distSq = dx * dx + dy * dy;
@@ -88,7 +96,12 @@ bool PerceptionSystem::CanSee(const Facing* facing, float px, float py, float tx
             targetVisibility > 1.0f) {
             targetVisibility = 1.0f;
         }
-        const float sightRadius = weatherSightRadius * targetVisibility;
+        float targetLight = lightSightScale;
+        if (!std::isfinite(targetLight) || targetLight < 0.15f ||
+            targetLight > 1.0f) {
+            targetLight = 1.0f;
+        }
+        const float sightRadius = weatherSightRadius * targetVisibility * targetLight;
         if (distSq > sightRadius * sightRadius) {
             return false;
         }
@@ -107,7 +120,7 @@ bool PerceptionSystem::CanSee(const Facing* facing, float px, float py, float tx
             }
         }
     }
-    return LineOfSight(px, py, tx, ty);
+    return LineOfSight(px, py, pz, tx, ty, tz);
 }
 
 bool PerceptionSystem::HearsSound(const core::SoundEvent& sound, float lx, float ly) const {
@@ -151,8 +164,15 @@ void PerceptionSystem::Update(ecs::EcsWorld& world, float dt) {
                 stealth != nullptr) {
                 visibilityScale = stealth->visibilityScale;
             }
+            float lightSightScale = 1.0f;
+            if (const auto* light = registry.try_get<ecs::LightExposure>(pe);
+                light != nullptr) {
+                lightSightScale = light->sightScale;
+            }
             m_targetsScratch.push_back(VisibleTarget{world.IdOf(pe).id, playerPos.x,
-                                                     playerPos.y, visibilityScale});
+                                                     playerPos.y, playerPos.z,
+                                                     visibilityScale,
+                                                     lightSightScale});
         });
 
     registry.view<ecs::AiState, ecs::Position, ecs::PerceptionState>().each(
@@ -173,14 +193,17 @@ void PerceptionSystem::Update(ecs::EcsWorld& world, float dt) {
             std::uint64_t seenId = 0;
             float seenX = 0.0f;
             float seenY = 0.0f;
+            int seenZ = position.z;
             if (!gated) {
                 const auto* facing = registry.try_get<ecs::Facing>(e);
                 for (const VisibleTarget& target : m_targetsScratch) {
-                    if (CanSee(facing, position.x, position.y, target.x, target.y,
-                               target.visibilityScale)) {
+                    if (CanSee(facing, position.x, position.y, position.z, target.x,
+                               target.y, target.z, target.visibilityScale,
+                               target.lightSightScale)) {
                         seenId = target.id;
                         seenX = target.x;
                         seenY = target.y;
+                        seenZ = target.z;
                         break;
                     }
                 }
@@ -188,6 +211,7 @@ void PerceptionSystem::Update(ecs::EcsWorld& world, float dt) {
                     ai.targetId = seenId;
                     percep.lastKnownX = seenX;
                     percep.lastKnownY = seenY;
+                    percep.lastKnownZ = seenZ;
                     percep.alertness = 1.0f;
                     percep.sinceSeen = 0.0f;
                 } else if (ai.targetId != 0) {
@@ -206,6 +230,7 @@ void PerceptionSystem::Update(ecs::EcsWorld& world, float dt) {
                 if (seenId == 0) {
                     percep.lastKnownX = sound.x;  // 听得见但看不见：以声源为可疑点
                     percep.lastKnownY = sound.y;
+                    percep.lastKnownZ = position.z;  // 声音无 z：按听者层
                 }
             }
 

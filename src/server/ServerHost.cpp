@@ -28,6 +28,7 @@
 #include "characters/systems/CombatSystem.h"
 #include "characters/systems/InputSystem.h"
 #include "core/Config.h"
+#include "core/Constants.h"
 #include "core/EventBus.h"
 #include "core/GameEvents.h"
 #include "core/GameTime.h"
@@ -76,6 +77,8 @@
 #include "game/WorldEventRuntime.h"
 #include "game/WorldQueries.h"
 #include "game/CompanionSystem.h"
+#include "game/VerticalLinkRegistry.h"
+#include "game/VerticalTraversal.h"
 #include "game/WorldSimulation.h"
 #include "world/WorldGraph.h"
 #include "world/WorldSelection.h"
@@ -405,6 +408,7 @@ bool ServerHost::Init(const Options& options, std::string* error) {
     m_demoLootSpawned = false;
     m_demoLootContainersSpawned = false;
     m_houseLootContainersSpawned = false;
+    m_basementLootContainersSpawned = false;
     m_worldLoadedFromSave = false;
     m_poiRuntime.clear();
     m_serverPoiBossResetTimers.clear();
@@ -1504,7 +1508,7 @@ void ServerHost::Shutdown() {
 }
 
 bool ServerHost::ProfilePosition(const PlayerProfile& profile,
-                                 glm::vec2* out) const {
+                                 glm::vec2* out, int* outZ) const {
     if (out == nullptr || !profile.hasSnapshot) {
         return false;
     }
@@ -1515,11 +1519,21 @@ bool ServerHost::ProfilePosition(const PlayerProfile& profile,
         }
         float x = 0.0f;
         float y = 0.0f;
+        int z = 0;
         std::memcpy(&x, component.bytes.data(), sizeof(float));
         std::memcpy(&y, component.bytes.data() + sizeof(float),
                     sizeof(float));
-        if (std::isfinite(x) && std::isfinite(y)) {
+        if (component.bytes.size() >= sizeof(float) * 2 + sizeof(int)) {
+            std::memcpy(&z, component.bytes.data() + sizeof(float) * 2,
+                        sizeof(int));
+        }
+        if (std::isfinite(x) && std::isfinite(y) && core::IsValidZ(z) &&
+            (z >= 0 || m_simulation == nullptr ||
+             m_simulation->BasementEnabled())) {
             *out = glm::vec2(x, y);
+            if (outZ != nullptr) {
+                *outZ = z;
+            }
             return true;
         }
     }
@@ -1658,6 +1672,9 @@ void ServerHost::Tick(float dt) {
             SpawnDemoLoot();
         }
     }
+    if (m_options.spawnDemoPopulation && !m_worldLoadedFromSave) {
+        m_simulation->EnsureVerticalCombatPoints();
+    }
     EnsureServerVehicles();
     // 读档/重连时坐标可能落在车内；chunk 就绪后再次校正，避免永久卡在车中心。
     for (auto& [sessionId, session] : m_sessions) {
@@ -1781,6 +1798,7 @@ void ServerHost::Tick(float dt) {
     TickCrafting(dt);
     TickServerRangedWeapons(dt);
     TickServerSurvival(dt);
+    TickServerHeldLights(dt);
     TickServerAnimalHarvest(dt);
     UpdateProjectiles(dt);
     UpdateServerThrows(dt);
@@ -4293,9 +4311,21 @@ void ServerHost::EnsureServerLootContainers() {
             FindServerLoadedChunk(71, 20) != nullptr) {
             const int spawned = game::SpawnHouseLootContainers(
                 m_simulation->Ecs(), *m_lootTables, m_simulation->World());
+            const int upperSpawned = game::SpawnHouseLootContainers(
+                m_simulation->Ecs(), *m_lootTables, m_simulation->World(), 1);
             m_houseLootContainersSpawned = true;
+            if (spawned > 0 || upperSpawned > 0) {
+                ZL_INFO("items", "服务器旧存档补齐房屋容器：{} 个（z=0），{} 个（z=1）",
+                        spawned, upperSpawned);
+            }
+        }
+        if (!m_basementLootContainersSpawned && m_simulation->BasementEnabled() &&
+            FindServerLoadedChunk(71, 20) != nullptr) {
+            const int spawned = game::SpawnHouseLootContainers(
+                m_simulation->Ecs(), *m_lootTables, m_simulation->World(), -1);
+            m_basementLootContainersSpawned = true;
             if (spawned > 0) {
-                ZL_INFO("items", "服务器旧存档补齐房屋容器：{} 个", spawned);
+                ZL_INFO("items", "服务器旧存档补齐地下室容器：{} 个（z=-1）", spawned);
             }
         }
         return;
@@ -4313,8 +4343,18 @@ void ServerHost::EnsureServerLootContainers() {
         FindServerLoadedChunk(71, 20) != nullptr) {
         const int spawned = game::SpawnHouseLootContainers(
             m_simulation->Ecs(), *m_lootTables, m_simulation->World());
+        const int upperSpawned = game::SpawnHouseLootContainers(
+            m_simulation->Ecs(), *m_lootTables, m_simulation->World(), 1);
         m_houseLootContainersSpawned = true;
-        ZL_INFO("items", "服务器房屋战利品容器：{} 个", spawned);
+        ZL_INFO("items", "服务器房屋战利品容器：{} 个（z=0），{} 个（z=1）",
+                spawned, upperSpawned);
+    }
+    if (!m_basementLootContainersSpawned && m_simulation->BasementEnabled() &&
+        FindServerLoadedChunk(71, 20) != nullptr) {
+        const int spawned = game::SpawnHouseLootContainers(
+            m_simulation->Ecs(), *m_lootTables, m_simulation->World(), -1);
+        m_basementLootContainersSpawned = true;
+        ZL_INFO("items", "服务器地下室战利品容器：{} 个（z=-1）", spawned);
     }
 }
 
@@ -5491,8 +5531,8 @@ bool ServerHost::InteractPoi(ecs::Entity player, SessionPlayer& session,
     }
     const auto* position =
         m_simulation->Ecs().Registry().try_get<ecs::Position>(player);
-    if (position == nullptr) {
-        return fail("玩家缺少位置");
+    if (position == nullptr || position->z != 0) {
+        return fail("POI 只能在底层交互");
     }
     ecs::PoiWorldProgress* world = ServerPoiWorldProgress();
     game::PoiProgress* progress =
@@ -6902,7 +6942,7 @@ bool ServerHost::ThrowItemAction(SessionPlayer& session,
     const auto* position =
         player != entt::null ? registry.try_get<ecs::Position>(player) : nullptr;
     if (player == entt::null || position == nullptr || session.dead ||
-        position->z < 0 || position->z >= core::kMaxZ) {
+        !core::IsValidZ(position->z)) {
         return fail("玩家不可投掷");
     }
     if (const auto* health = registry.try_get<ecs::Health>(player);
@@ -7656,7 +7696,7 @@ void ServerHost::RefreshServerSurvival(SessionPlayer& session,
     }
     entt::registry& registry = m_simulation->Ecs().Registry();
     const auto* position = registry.try_get<ecs::Position>(player);
-    if (position == nullptr) {
+    if (position == nullptr || position->z != 0) {
         return;
     }
     const int centerX = static_cast<int>(std::floor(position->x));
@@ -7788,7 +7828,7 @@ bool ServerHost::StartServerForage(SessionPlayer& session,
     const int x = static_cast<int>(std::floor(command.payload.x));
     const int y = static_cast<int>(std::floor(command.payload.y));
     const int z = command.payload.targetIndex;
-    if (z < 0 || z > 8) {
+    if (!core::IsValidZ(z)) {
         return fail("觅食目标层级非法");
     }
     auto findNode = [&]() -> const net::PlayerForageNodeState* {
@@ -7812,6 +7852,9 @@ bool ServerHost::StartServerForage(SessionPlayer& session,
         player);
     if (position == nullptr) {
         return fail("玩家缺少位置");
+    }
+    if (position->z != z) {
+        return fail("采集/钓鱼目标层级不一致");
     }
     const float dx = static_cast<float>(x) + 0.5f - position->x;
     const float dy = static_cast<float>(y) + 0.5f - position->y;
@@ -7900,7 +7943,7 @@ bool ServerHost::StartServerFishing(SessionPlayer& session,
     const int x = static_cast<int>(std::floor(command.payload.x));
     const int y = static_cast<int>(std::floor(command.payload.y));
     const int z = command.payload.targetIndex;
-    if (z < 0 || z > 8) {
+    if (!core::IsValidZ(z)) {
         return fail("钓鱼目标层级非法");
     }
     auto findSpot = [&]() -> const net::PlayerFishingSpotState* {
@@ -7924,6 +7967,9 @@ bool ServerHost::StartServerFishing(SessionPlayer& session,
         player);
     if (position == nullptr) {
         return fail("玩家缺少位置");
+    }
+    if (position->z != z) {
+        return fail("采集/钓鱼目标层级不一致");
     }
     const float dx = static_cast<float>(x) + 0.5f - position->x;
     const float dy = static_cast<float>(y) + 0.5f - position->y;
@@ -8235,6 +8281,10 @@ void ServerHost::TickServerSurvival(float dt) {
             ClearServerSurvival(session, "目标失效", 2);
             continue;
         }
+        if (position->z != action.z) {
+            ClearServerSurvival(session, "跨越楼层", 0);
+            continue;
+        }
         const float dx = static_cast<float>(action.x) + 0.5f - position->x;
         const float dy = static_cast<float>(action.y) + 0.5f - position->y;
         const float range =
@@ -8516,6 +8566,10 @@ void ServerHost::TickServerAnimalHarvest(float dt) {
         const auto* corpsePosition = registry.try_get<ecs::Position>(corpse);
         if (position == nullptr || corpsePosition == nullptr) {
             CancelServerAnimalHarvest(session, "目标失效", 0);
+            continue;
+        }
+        if (position->z != corpsePosition->z) {
+            CancelServerAnimalHarvest(session, "跨越楼层", 0);
             continue;
         }
         const float dx = corpsePosition->x - position->x;
@@ -9128,6 +9182,12 @@ void ServerHost::PlaceServerPlayer(ecs::Entity player, float x, float y,
                                    int z) {
     if (m_simulation == nullptr || player == entt::null ||
         !m_simulation->Ecs().Alive(player)) {
+        return;
+    }
+    if (!core::IsValidZ(z) ||
+        (z < 0 && !m_simulation->BasementEnabled())) {
+        ZL_WARN("server", "拒绝非法楼层落点：player={} z={}",
+                m_simulation->Ecs().IdOf(player).id, z);
         return;
     }
     entt::registry& registry = m_simulation->Ecs().Registry();
@@ -10483,6 +10543,9 @@ bool ServerHost::EnterServerVehicle(SessionPlayer& session,
     if (playerPosition->z != vehicle.motion.z) {
         return fail("玩家与载具不在同一层");
     }
+    if (vehicle.motion.z != 0) {
+        return fail("载具只能在底层使用");
+    }
     if (!game::VehicleCanEnter(vehicle.motion, playerPosition->x,
                                playerPosition->y,
                                m_vehicleTuning.enterRange)) {
@@ -10571,6 +10634,9 @@ bool ServerHost::EnterServerVehiclePassenger(SessionPlayer& session,
     }
     if (playerPosition->z != vehicle.motion.z) {
         return fail("玩家与载具不在同一层");
+    }
+    if (vehicle.motion.z != 0) {
+        return fail("载具只能在底层使用");
     }
     if (!game::VehicleCanEnter(vehicle.motion, playerPosition->x,
                                playerPosition->y,
@@ -10809,6 +10875,135 @@ bool ServerHost::ToggleServerVehicleHeadlights(SessionPlayer& session,
     return true;
 }
 
+bool ServerHost::ToggleServerHeldLight(SessionPlayer& session,
+                                         std::string* error) {
+    auto fail = [&](const std::string& message) {
+        SetSessionStatus(session, message, 2);
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+    if (m_simulation == nullptr || m_items == nullptr ||
+        m_inventory == nullptr) {
+        return fail("服务器物品系统不可用");
+    }
+    entt::registry& registry = m_simulation->Ecs().Registry();
+    const ecs::Entity player =
+        m_simulation->Ecs().FindById(session.playerStableId);
+    if (player == entt::null) {
+        return fail("玩家不存在");
+    }
+    auto* equipment = registry.try_get<ecs::Equipment>(player);
+    if (equipment == nullptr) {
+        return fail("玩家装备不可用");
+    }
+    auto* heldPtr = &equipment->slots[static_cast<std::size_t>(
+        ecs::EquipSlot::PrimaryHand)];
+    const items::ItemDef* def =
+        heldPtr->has_value() ? m_items->Find((*heldPtr)->defId) : nullptr;
+    if (def == nullptr || !def->light.has_value()) {
+        auto* container = registry.try_get<ecs::Container>(player);
+        int lightIndex = -1;
+        int deadLightIndex = -1;
+        if (container != nullptr) {
+            for (std::size_t i = 0; i < container->items.size(); ++i) {
+                const items::ItemDef* candidate =
+                    m_items->Find(container->items[i].defId);
+                if (candidate == nullptr || !candidate->light.has_value()) {
+                    continue;
+                }
+                if (container->items[i].condition > 0.0f) {
+                    lightIndex = static_cast<int>(i);
+                    break;
+                }
+                if (deadLightIndex < 0) {
+                    deadLightIndex = static_cast<int>(i);
+                }
+            }
+        }
+        if (lightIndex < 0) {
+            return fail(deadLightIndex >= 0 ? "背包里的手电/提灯已耗尽"
+                                            : "背包里没有手电或提灯");
+        }
+        const game::InventoryResult equipped = m_inventory->EquipBag(
+            player, lightIndex, static_cast<int>(ecs::EquipSlot::PrimaryHand));
+        if (!equipped.ok) {
+            return fail(equipped.message);
+        }
+        equipment = registry.try_get<ecs::Equipment>(player);
+        heldPtr = equipment != nullptr
+                      ? &equipment->slots[static_cast<std::size_t>(
+                            ecs::EquipSlot::PrimaryHand)]
+                      : nullptr;
+        def = heldPtr != nullptr && heldPtr->has_value()
+                  ? m_items->Find((*heldPtr)->defId)
+                  : nullptr;
+        if (def == nullptr || !def->light.has_value()) {
+            return fail("光源装备失败");
+        }
+    }
+    auto& held = **heldPtr;
+    if (!(held.condition > 0.0f) &&
+        !items::IsHandheldLightActive(*def, held)) {
+        return fail(def->name + "已耗尽");
+    }
+    const bool wasOn = items::IsHandheldLightActive(*def, held);
+    if (!items::ToggleHandheldLight(held, *def)) {
+        return fail("无法切换" + def->name);
+    }
+    session.stateDirty = true;
+    SetSessionStatus(session,
+                     wasOn ? def->name + "已关闭" : def->name + "已开启", 1);
+    ZL_INFO("items", "服务器{}：玩家 {}，剩余 {:.0f}%",
+            wasOn ? "关闭光源" : "开启光源", session.playerStableId,
+            held.condition * 100.0f);
+    return true;
+}
+
+void ServerHost::TickServerHeldLights(float dt) {
+    if (m_simulation == nullptr || m_items == nullptr || !(dt > 0.0f)) {
+        return;
+    }
+    entt::registry& registry = m_simulation->Ecs().Registry();
+    for (auto& [sessionId, session] : m_sessions) {
+        static_cast<void>(sessionId);
+        if (session.playerStableId == 0 || session.dead) {
+            continue;
+        }
+        const ecs::Entity player =
+            m_simulation->Ecs().FindById(session.playerStableId);
+        if (player == entt::null) {
+            continue;
+        }
+        auto* equipment = registry.try_get<ecs::Equipment>(player);
+        if (equipment == nullptr) {
+            continue;
+        }
+        auto& held = equipment->slots[static_cast<std::size_t>(
+            ecs::EquipSlot::PrimaryHand)];
+        if (!held.has_value()) {
+            continue;
+        }
+        const items::ItemDef* def = m_items->Find(held->defId);
+        if (def == nullptr || !def->light.has_value() ||
+            !items::IsHandheldLightActive(*def, *held)) {
+            continue;
+        }
+        const float before = held->condition;
+        (void)items::DrainHandheldLight(*held, *def, std::min(dt, 0.25f));
+        const bool depleted = before > 0.0f && held->condition <= 0.0f;
+        if ((held->condition != before && m_ticks % 30 == 0) || depleted) {
+            session.stateDirty = true;
+        }
+        if (depleted) {
+            SetSessionStatus(session, def->name + "电量/燃料耗尽", 2);
+            ZL_INFO("items", "服务器光源耗尽：玩家 {}，{}",
+                    session.playerStableId, def->name);
+        }
+    }
+}
+
 bool ServerHost::HonkServerVehicleHorn(SessionPlayer& session,
                                        std::string* error) {
     auto fail = [&](const std::string& message) {
@@ -10906,6 +11101,9 @@ bool ServerHost::ServiceServerVehicle(SessionPlayer& session,
     }
     if (playerPosition->z != vehicle.motion.z) {
         return fail("玩家与载具不在同一层");
+    }
+    if (vehicle.motion.z != 0) {
+        return fail("载具只能在底层使用");
     }
     if (!game::VehicleCanEnter(vehicle.motion, playerPosition->x,
                                playerPosition->y,
@@ -12008,6 +12206,12 @@ bool ServerHost::PlaceStructure(ecs::Entity player, SessionPlayer& session,
     if (playerPos == nullptr) {
         return false;
     }
+    if (playerPos->z != 0) {
+        if (error != nullptr) {
+            *error = "只能在底层建造";
+        }
+        return false;
+    }
     const float distance = std::hypot(
         playerPos->x - (static_cast<float>(wx) + 0.5f),
         playerPos->y - (static_cast<float>(wy) + 0.5f));
@@ -12190,6 +12394,12 @@ bool ServerHost::DemolishStructure(ecs::Entity player, SessionPlayer& session,
     if (playerPos == nullptr) {
         return false;
     }
+    if (playerPos->z != 0) {
+        if (error != nullptr) {
+            *error = "只能在底层拆建";
+        }
+        return false;
+    }
     const float distance = std::hypot(
         playerPos->x - (static_cast<float>(wx) + 0.5f),
         playerPos->y - (static_cast<float>(wy) + 0.5f));
@@ -12346,6 +12556,12 @@ bool ServerHost::RepairStructure(ecs::Entity player, SessionPlayer& session,
     if (playerPos == nullptr) {
         return false;
     }
+    if (playerPos->z != 0) {
+        if (error != nullptr) {
+            *error = "只能在底层维修";
+        }
+        return false;
+    }
     const float distance = std::hypot(
         playerPos->x - (static_cast<float>(wx) + 0.5f),
         playerPos->y - (static_cast<float>(wy) + 0.5f));
@@ -12488,6 +12704,12 @@ bool ServerHost::ToggleDoor(ecs::Entity player, SessionPlayer& session,
     entt::registry& registry = m_simulation->Ecs().Registry();
     const auto* playerPos = registry.try_get<ecs::Position>(player);
     if (playerPos == nullptr) {
+        return false;
+    }
+    if (playerPos->z != 0) {
+        if (error != nullptr) {
+            *error = "只能在底层开关门";
+        }
         return false;
     }
     const float distance = std::hypot(
@@ -16128,6 +16350,8 @@ bool ServerHost::ExecuteSessionCommand(std::uint64_t sessionId, SessionPlayer& s
             return ModifyServerVehicleMod(session, command, false, error);
         case net::CommandType::ToggleHeadlights:
             return ToggleServerVehicleHeadlights(session, error);
+        case net::CommandType::ToggleHeldLight:
+            return ToggleServerHeldLight(session, error);
         case net::CommandType::HonkHorn:
             return HonkServerVehicleHorn(session, error);
         case net::CommandType::MoveTo: {
@@ -16141,12 +16365,26 @@ bool ServerHost::ExecuteSessionCommand(std::uint64_t sessionId, SessionPlayer& s
                 ++m_networkStats.rangeRejected;
                 return fail("MoveTo 目标超出服务器允许距离");
             }
+            int goalX = static_cast<int>(std::lround(command.payload.x));
+            int goalY = static_cast<int>(std::lround(command.payload.y));
+            int goalZ = playerPos->z;
+            if (game::VerticalLinkRegistry* links = m_simulation->VerticalLinks();
+                links != nullptr) {
+                if (const auto other = game::ResolveVerticalClickGoal(
+                        *links, goalX, goalY, playerPos->z);
+                    other.has_value()) {
+                    goalX = other->x;
+                    goalY = other->y;
+                    goalZ = other->z;
+                }
+            }
             auto* request = registry.try_get<ecs::PathRequest>(player);
             if (request == nullptr) {
                 request = &registry.emplace<ecs::PathRequest>(player);
             }
-            request->goalX = static_cast<int>(std::lround(command.payload.x));
-            request->goalY = static_cast<int>(std::lround(command.payload.y));
+            request->goalX = goalX;
+            request->goalY = goalY;
+            request->goalZ = goalZ;
             request->newRequest = true;
             return true;
         }
@@ -16725,6 +16963,9 @@ bool ServerHost::ExecuteSessionCommand(std::uint64_t sessionId, SessionPlayer& s
             if (m_config == nullptr || m_items == nullptr ||
                 m_simulation == nullptr) {
                 return fail("电台交互不可用");
+            }
+            if (playerPos->z != 0) {
+                return fail("电台只能在底层交互");
             }
             const float radioX = static_cast<float>(
                 m_config->Get<double>("objective.radioX", 72.5));

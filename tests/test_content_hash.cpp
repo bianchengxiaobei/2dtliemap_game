@@ -200,8 +200,8 @@ std::uint64_t Hash(const Content& content,
 
 }  // namespace
 
-TEST_CASE("M34-F3-T1 内容指纹版本升级到 v23") {
-    CHECK(zl::game::kContentHashVersion == 23u);
+TEST_CASE("M38-T9 内容指纹版本升级到 v25") {
+    CHECK(zl::game::kContentHashVersion == 25u);
     Content content;
     REQUIRE(content.Load(0.5f, 1.0f));
     const std::vector<game::BuildableDef> buildables = Buildables();

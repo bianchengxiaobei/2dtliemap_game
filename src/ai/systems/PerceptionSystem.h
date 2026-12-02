@@ -35,6 +35,7 @@ struct PerceptionParams {
 class PerceptionSystem {
 public:
     using WalkableQuery = std::function<bool(int, int)>;
+    using WalkableQuery3D = std::function<bool(int, int, int)>;
 
     struct Stats {
         int perceivers = 0;  // 带感知组件的实体数
@@ -55,17 +56,24 @@ public:
     // M20-F2：雨/雾/寒潮缩放视距；默认 1，WorldSimulation 每 tick 按天气写入。
     void SetEnvironmentSightScale(float scale);
 
+    // M38-T5：视线遮挡按听者/目标所在楼层查询；未设置时退回 2D。
+    void SetWalkableQuery3D(WalkableQuery3D query) {
+        m_walkable3d = std::move(query);
+    }
+
 private:
     // 视线粗判：沿线每 0.5 格采样（不含端点），任一格不可走 → 遮挡
-    bool LineOfSight(float px, float py, float tx, float ty) const;
+    bool LineOfSight(float px, float py, int pz, float tx, float ty, int tz) const;
     // M34-F1-T3：玩家目标快照携带潜行可视倍率；1 = 正常，越小越难被远距发现。
-    // 近距 closeRadius 先判且不受该倍率影响，视线遮挡仍统一走 LineOfSight。
-    bool CanSee(const ecs::Facing* facing, float px, float py, float tx, float ty,
-                float visibilityScale) const;
+    // M37-T4：再叠乘目标的光照可发现倍率（夜间黑暗压低、局部光源暴露回升）。
+    // 近距 closeRadius 先判且不受这两个倍率影响，视线遮挡仍统一走 LineOfSight。
+    bool CanSee(const ecs::Facing* facing, float px, float py, int pz, float tx,
+                float ty, int tz, float visibilityScale, float lightSightScale) const;
     // M5-T4：听证判定 = 距离 ≤ 基础半径 → 沿连线数阻挡格 → 半径 × 系数^墙数 ≥ 距离
     bool HearsSound(const core::SoundEvent& sound, float lx, float ly) const;
 
     WalkableQuery m_walkable;
+    WalkableQuery3D m_walkable3d;
     PerceptionParams m_params;
     float m_environmentSightScale = 1.0f;
     std::vector<core::SoundEvent> m_pendingSounds;  // 本 tick 待消费
@@ -75,7 +83,9 @@ private:
         std::uint64_t id = 0;
         float x = 0.0f;
         float y = 0.0f;
+        int z = 0;
         float visibilityScale = 1.0f;
+        float lightSightScale = 1.0f;
     };
     std::vector<VisibleTarget> m_targetsScratch;
     Stats m_stats;

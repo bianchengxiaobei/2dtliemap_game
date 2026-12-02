@@ -24,6 +24,7 @@ struct GridPick {
     bool hit = false;
     int x = 0;
     int y = 0;
+    int z = 0;
 };
 
 // 鼠标拾取：屏幕像素 → 整格坐标。

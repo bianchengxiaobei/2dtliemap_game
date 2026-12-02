@@ -1,4 +1,4 @@
-﻿#include "items/ItemRegistry.h"
+#include "items/ItemRegistry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +19,8 @@ constexpr const char* kFormat = "items-v1";
 constexpr std::size_t kMaxIdLength = 64;
 constexpr double kMaxWeightKg = 1000.0;
 constexpr long long kMaxStackLimit = 9999;
-constexpr const char* kAllowedTypes = "generic/weapon/consumable/clothing/container";
+constexpr const char* kAllowedTypes =
+    "generic/weapon/consumable/clothing/container/light";
 
 // ---- 原文定位：轻量 JSON 扫描（只找偏移，不做完整解析）----
 
@@ -248,13 +249,13 @@ bool ItemRegistry::LoadFromString(std::string_view text, const std::string& sour
         static const std::unordered_set<std::string> kAllowedKeys = {
             "id", "name", "icon", "weight", "maxStack", "type", "use",
             "unlocksRecipes", "combat", "ranged", "throwable", "armor",
-            "repairEfficiency", "spoilDays"};
+            "light", "repairEfficiency", "spoilDays"};
         for (auto it = item.begin(); it != item.end(); ++it) {
             if (!kAllowedKeys.contains(it.key())) {
                 return itemFail("未知字段 '" + it.key() +
                                 "'（允许: id/name/icon/weight/maxStack/type/use/"
                                 "unlocksRecipes/combat/ranged/throwable/armor/"
-                                "repairEfficiency/spoilDays）");
+                                "light/repairEfficiency/spoilDays）");
             }
         }
 
@@ -708,6 +709,64 @@ bool ItemRegistry::LoadFromString(std::string_view text, const std::string& sour
             def.throwable = std::move(parsed);
         }
 
+        // M37-T3：手持光源（仅 light 类型；必须带该对象）。
+        if (item.contains("light")) {
+            if (def.type != ItemType::Light) {
+                return itemFail("字段 'light' 仅适用于 light 类型");
+            }
+            const nlohmann::json& light = item["light"];
+            if (!light.is_object()) {
+                return itemFail("字段 'light' 必须是对象，实际: " + light.dump());
+            }
+            static const std::unordered_set<std::string> kLightKeys = {
+                "kind", "radius", "chargeSeconds"};
+            for (auto it = light.begin(); it != light.end(); ++it) {
+                if (!kLightKeys.contains(it.key())) {
+                    return itemFail("light 未知字段 '" + it.key() +
+                                    "'（允许: kind/radius/chargeSeconds）");
+                }
+            }
+            if (!light.contains("kind") || !light["kind"].is_string()) {
+                return itemFail("缺少字段 'light.kind'（flashlight/lantern）");
+            }
+            const std::string kindText = light["kind"].get<std::string>();
+            HandheldLightDef parsed;
+            if (kindText == "flashlight") {
+                parsed.kind = HandheldLightKind::Flashlight;
+            } else if (kindText == "lantern") {
+                parsed.kind = HandheldLightKind::Lantern;
+            } else {
+                return itemFail("light.kind 不受支持: \"" + kindText +
+                                "\"（允许 flashlight/lantern）");
+            }
+            if (light.contains("radius")) {
+                if (!light["radius"].is_number()) {
+                    return itemFail("light.radius 必须是数字，实际: " +
+                                    light["radius"].dump());
+                }
+                const double radius = light["radius"].get<double>();
+                if (!std::isfinite(radius) || radius < 1.0 || radius > 20.0) {
+                    return itemFail("light.radius 取值非法: " + light["radius"].dump() +
+                                    "（允许 1 ~ 20 格）");
+                }
+                parsed.radius = static_cast<float>(radius);
+            }
+            if (light.contains("chargeSeconds")) {
+                if (!light["chargeSeconds"].is_number()) {
+                    return itemFail("light.chargeSeconds 必须是数字，实际: " +
+                                    light["chargeSeconds"].dump());
+                }
+                const double seconds = light["chargeSeconds"].get<double>();
+                if (!std::isfinite(seconds) || seconds < 30.0 || seconds > 86400.0) {
+                    return itemFail("light.chargeSeconds 取值非法: " +
+                                    light["chargeSeconds"].dump() +
+                                    "（允许 30 ~ 86400 秒）");
+                }
+                parsed.chargeSeconds = static_cast<float>(seconds);
+            }
+            def.light = parsed;
+        }
+
         // M19-F4：维修包恢复量倍率（武器/衣物；缺省 1.0）。
         if (item.contains("repairEfficiency")) {
             if (def.type != ItemType::Weapon && def.type != ItemType::Clothing) {
@@ -936,6 +995,16 @@ bool ItemRegistry::LoadFromString(std::string_view text, const std::string& sour
                 }
                 def.unlocksRecipes.push_back(recipeId);
             }
+        }
+
+        if (def.type == ItemType::Light && !def.light.has_value()) {
+            return itemFail("light 类型必须提供 'light' 对象");
+        }
+        if (def.light.has_value() &&
+            (def.use.Any() || def.combat.Any() || def.heavy.has_value() ||
+             def.ranged.has_value() || def.throwable.has_value() ||
+             def.armor.Any())) {
+            return itemFail("light 物品不能同时声明 use/combat/ranged/throwable/armor");
         }
 
         idLines.emplace(def.id, LineOf(text, elemOff));

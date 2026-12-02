@@ -209,6 +209,7 @@ bool UiSystem::EnsureHudDocument() {
     m_combatStatusElement = m_hudDocument->GetElementById("combat-status");
     m_stealthStatusElement = m_hudDocument->GetElementById("stealth-status");
     m_rangedStatusElement = m_hudDocument->GetElementById("ranged-status");
+    m_lightStatusElement = m_hudDocument->GetElementById("light-status");
     m_throwStatusElement = m_hudDocument->GetElementById("throw-status");
     m_forageStatusElement = m_hudDocument->GetElementById("forage-status");
     m_fishingStatusElement = m_hudDocument->GetElementById("fishing-status");
@@ -638,6 +639,7 @@ void UiSystem::Shutdown() {
     m_combatStatusElement = nullptr;
     m_stealthStatusElement = nullptr;
     m_rangedStatusElement = nullptr;
+    m_lightStatusElement = nullptr;
     m_throwStatusElement = nullptr;
     m_forageStatusElement = nullptr;
     m_fishingStatusElement = nullptr;
@@ -1268,6 +1270,20 @@ void UiSystem::ApplyHudState(const HudState& state, bool force) {
                                             state.rangedTone == "warn");
             m_rangedStatusElement->SetClass("status-fail",
                                             state.rangedTone == "fail");
+        }
+    }
+    if (first || state.lightStatus != m_hudCache.lightStatus ||
+        state.lightTone != m_hudCache.lightTone) {
+        setText(m_lightStatusElement, state.lightStatus);
+        if (m_lightStatusElement != nullptr) {
+            m_lightStatusElement->SetProperty(
+                "display", state.lightStatus.empty() ? "none" : "block");
+            m_lightStatusElement->SetClass("status-ok",
+                                           state.lightTone == "ok");
+            m_lightStatusElement->SetClass("status-warn",
+                                           state.lightTone == "warn");
+            m_lightStatusElement->SetClass("status-fail",
+                                           state.lightTone == "fail");
         }
     }
     if (first || state.throwStatus != m_hudCache.throwStatus ||

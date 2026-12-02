@@ -343,6 +343,19 @@
       "tools": [ { "item": "sewing_kit", "count": 1, "wear": 0.10 } ],
       "station": "workbench",
       "time": 5.0
+    },
+    {
+      "id": "craft_flashlight",
+      "name": "组装手电筒",
+      "category": "crafting",
+      "output": { "item": "flashlight", "count": 1 },
+      "ingredients": [
+        { "item": "radio_part", "count": 1 },
+        { "item": "wood", "count": 1 },
+        { "item": "rag", "count": 1 }
+      ],
+      "tools": [ { "item": "screwdriver", "count": 1, "wear": 0.1 } ],
+      "time": 4.0
     }
   ]
 }

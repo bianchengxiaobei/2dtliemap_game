@@ -4,6 +4,337 @@
 
 ---
 
+## 2026-12-02 M38-T10 多层内容、双客户端与存档自动化（阶段）
+
+用户要求继续下一步并参考 PZ 原码。T10 先把验收地图从“能走”补成“有内容”：生成器升至 v3，`vertical_demo_m38` 最终为 3 房间/203 objects/2 条楼梯链接；二楼东侧开放楼板/小阳台 `(75,21)`、`(76,20..22)` 提供真实楼板边缘，二楼西/东两扇窗，z=0/z=1/z=-1 各一台工作台，地下室仍无窗；固定 mapHash `9cd09fb0d7413feb`，Python 契约锁定。
+- **参考边界**：PZ v41 原版没有负 z 地下室；本项目只沿用其“楼层是独立房间/碰撞/容器上下文”的做法，不复制 PZ 的 chunk 位图、门/容器实现或资源。静态 `wall.door` 不是 PZ 的可开关门，因此“可交互门/家具”验收由同层工作台制作站承担，玩家建造门仍只 z=0。
+- **服务端内容**：`ServerHost::EnsureServerLootContainers` 在新档和旧档路径都为 z=-1 房屋落点补 3 个容器；`WorldSimulation::SpawnZombieOnFloorAt`、`ZombieFactory` z 参数与 `ScriptApi.SpawnZombie` z 校验接通。新增 `EnsureVerticalCombatPoints`，等房屋 chunk/楼板就绪后为 z=0/z=1/z=-1 各生成 1 个战斗点，避免无玩家时生成悬空僵尸或旧地图误生成。
+- **双客户端/存档**：新增 `M38-T10 双客户端楼层、地下室与重启存档`。A 在二楼、B 在一楼时服务器与复制位置正确；A 下地下室、B 留一楼；保存后关闭服务器，同身份重连重启，A 恢复 z=-1、B 恢复 z=0，地下室容器 StableId/z 与 z=1 僵尸 StableId/z 保留；`snapshotFailures/playerStateFailures=0`。同楼梯错身/过渡中存档仍留人工。
+- **测试**：`M38-T10*` Release/Debug **4/4（74）**；`M38-*` Release/Debug **46/46（618）**；Python **133/133**。构建日志 `build/m38_t10_build_release11.log`、`build/m38_t10_build_debug5.log`、`build/m38_t10_build_app_release2.log`；测试日志 `build/m38_t10_t10_release11.log`、`build/m38_t10_m38_release4.log`、`build/m38_t10_t10_debug2.log`、`build/m38_t10_m38_debug2.log`、`build/m38_t10_release_full2.log`、`build/m38_t10_python2.log`。Release 全量 1276 用例在外部负载下命中 12 个既有网络/性能时序失败，T10 定向与 M38 全组通过；未宣称 Debug/Release 全量干净。
+- **性能/手动**：全量日志记录 500 僵尸 + 200 虚拟 avg **17.179 ms/tick**（boids 5.888、AI 4.888）。1280 截图 8 张、1920 初步 3 张在 `build/m38_t10_smoke/`，stderr 全空；1920 exterior/basement 被 NVIDIA overlay 干扰，需重录。自然 10–15 分钟流程、双客户端同屏/同楼梯错身、过渡存档、12 张验收图和用户实机确认未完成。未提交 Git，下一步用户实机验收/T10 剩余人工项。
+
+## 2026-12-02 M38-T9 负 z 地下室与迁移
+
+用户要求继续下一步并参考 PZ 原码。PZ v41 原版只读研究确认：`IsoGridSquare.z` 是 signed int，但 chunk/cell/world 查找、存档位图与楼梯都以 `0..7` 为边界，原版没有真正的地下室层；因此本项目只借鉴“level 必须集中校验、存储索引与当前层分离、楼梯 ±1 邻接”的行为，不复制其 8 槽位数组或常量。T9 是项目扩展：`kMinZ` 改为 -1，`kFloorCount=9`，`kSquaresPerChunkAllZ=900`，`FloorIndex(0)=1`、`FloorMaskBit(-1)=0x0001`。`Chunk` 新增 `ClearFloor`；`ChunkManager` 在 `vertical.basement=false` 时用 `RemoveBasementContent` 剥离负层对象/房间；`WorldSimulation` 清负层存档 diff、过滤含负端点链接、`PhysicsWorld::SetBuildBasement(false)`，`VisibleFloors` 只有玩家进入负层才显示地下室，避免从 z=0 透视。
+- **原码参考**：`IsoWorld.isValidSquare`/`IsoChunk.getGridSquare`/`IsoChunkMap.isGridSquareOutOfRangeZ` 都在查找处集中拒绝负 z；`IsoChunk` 的旧存档按 10×10 列写 8 位 presence mask；`HasStairsBelow` 在 z=0 直接 false，`AddStairs` 向下循环 `>=0`；渲染投影本身支持负 z，但 cutaway/roof/rain/light 没有地下室模型。结论：负层不能复用原版位图，必须用 `z - kMinZ` 的 floor index 与 16 位 mask，并在所有存档/复制入口显式保留 signed z。
+- **存档/联机**：Position/ChunkDiff/ZLR1/WorldSound 往返负 z；`ServerHost::PlaceServerPlayer` 校验负层，`ProfilePosition` 读取 z，`RespawnNetworkPlayer(..., targetZ)` 支持负层落点，关闭地下室时拒绝负层档案。内容指纹升 v25，保证旧 v24 客户端不静默进入。
+- **地图/测试**：生成器 v2 的 `vertical_demo_m38` 增加 z=-1 地下室（3 房间/198 objects/2 条楼梯链接、无窗、crate/workbench），mapHash `b16b01e311cf65b6`。`M38-T9*` **8/8（125）**、`M38-*` Release/Debug **42/42（544）**、Release 全量 **1272/1272（147298）** 干净、Python **132/132**；本地 `LoadChunk(6,2)=1.6–3.0ms`、`BuildChunkStatics(6,2)=0.23–0.34ms`、27 个静态体、`sizeof(Chunk)=129616`（900/800，设计 +12.5%）。Debug 全量仍有既有 M31/X-F1/M22/M34 网络/性能 flake；期间修复 `test_chunk_diff` 在栈上放 6 个 Chunk 导致 Debug 栈溢出。
+- **手动**：`build/m38_t9_smoke/basement_entrance.png`、`basement_noon.png`、`basement_night.png`、`fallback_basement.png`；日志 `玩家生成：格 (70,21)，z=-1`、`m38_house_basement_stairs（0→-1/-1→0）`、`world.debugPlayerZ=-1 但 vertical.basement=false，回退 z=0`，stderr 为空。
+- **限制/下一步**：负层双客户端完整流程、服务器重启恢复负层档案、地下室自然战斗/搜刮内容留 T10；crate 仍是静态家具；建造/门/床仍只 z=0。未提交 Git，下一步 **M38-T10**。
+
+## 2026-12-02 M38-T8 逐层视野、光照、天气雾与记忆
+
+用户要求继续下一步；T8 把 M37 的单层 `m_fogCells` 扩成按 z 的层集合。`render/FogOfWar.h` 新增 z 打包键 `FogCellKey(x,y,z)`、`FogLayerState`（矩形/可见数/格子）、`FogLayerUpdateFor`（当前层 Full、其他可见层 MemoryOnly、`verticalFov=false` 时 Skip）、`LightReachesFloor`、`WeatherFogLayerEnabled`；`render/Lighting.h` 新增 `IndoorAmbientAt`。`WorldDemoState` 用 `std::array<FogLayerState,kFloorCount>` 与带 z 的 `m_fogSeen`，当前层完整视线/记忆，其他可见层只读自己的记忆且不跨层射线，避免隔层透视；`FogCellAt/ApplyFogTint` 带 z，stage1 按 `DrawItem.z` 着色，`DrawFogOfWar(batch,z)` 用 `ToScreen(...,z)` 逐层叠加；光照遮挡/候选/雾格光、`PowerGlow.z`、窗光锚点、远端手电均按同层过滤，当前层外不画屏幕光斑。天气雾逐像素层循环改用 `WeatherFogLayerEnabled`，地下室直接跳过，`verticalWeatherFog=false` 只画当前层；新增 `render.verticalFov/verticalWeatherFog` 与启动日志。
+- **踩坑**：只把 `DrawFogOfWar` 改成参数化还不够，旧实现用 `ToScreen(x,y)` 固定 z=0，玩家在二楼时雾层会错位；必须把 `layerZ` 传给 `ToScreen` 并逐层提交。另一个取舍是非当前可见层只读记忆、不重算射线，否则同一 x/y 在 z=1 会透视楼下。
+- **测试**：`M38-T8*` Release/Debug **4/4（33 assertions）**；`M38-*` Release/Debug **34/34（395）**；`M37-T10*` **3/3（21）**；Release 全量 **1265/1265（146852 assertions）** 干净；Python **132/132**。Debug 全量 **1257/1265（146795/146803）**，8 个失败为既有 M5 boids 性能、M31-T9 soak 与网络 `PumpUntil` 时序（`X-F1`/`M22-F1`/`M23-F2a-T6`/`M23-F2b-T6`/`M23-F2a-T7`/`X-F1 2b-4`）；`M5*` 隔离 **6/6（57）**、500 僵尸基线 19.292ms/tick 通过，非 T8 断言。
+- **手动**：1280 截图 `build/m38_t8_smoke/ground_noon.png`/`upper_noon.png`/`ground_night.png`/`upper_night.png`（一楼与二楼白天/夜晚分别观察）、`outside_noon.png`；`fallback_vertical_fov.png` 日志 `逐层视野=off`，`fallback_weather.png` 日志 `逐层天气雾=off`；所有 stderr 为空。上/下层光照隔离由 `LightReachesFloor` 与按 z 的 `BuildLightOccluderGrid` 测试覆盖；验收图没有 z=1 灯源，没有单独做二楼灯光截屏。
+- **限制**：`kMinZ=0`，地下室实际手电/提灯观察随 T9；非当前可见层只显示已记忆雾、不更新跨层射线；屏幕光斑只画当前层；跨层窗户只做同层剖切，不做跨层视线；玩家建造/门仍只 z=0；`weatherFogPerPixel=false` 的旧雾回退仍为全屏单层。构建日志 `build/m38_t8_build_release2.log`、`build/m38_t8_build_app_release1.log`、`build/m38_t8_build_debug1.log`；测试日志 `build/m38_t8_targeted_release1.log`、`build/m38_t8_m38_release1.log`、`build/m38_t8_release_full1.log`、`build/m38_t8_targeted_debug1.log`、`build/m38_t8_m38_debug1.log`、`build/m38_t8_debug_full1.log`、`build/m38_t8_python1.log`、`build/m38_t8_m37_fog_release1.log`、`build/m38_t8_m5_debug_isolate3.log`。未提交 Git，下一步 **M38-T9**。
+
+## 2026-12-01 M38-T7 楼层渲染裁剪、相机、剖切与窗口
+
+用户要求继续下一步；T7 解决“玩家在二楼仍看到半透明当前层”。新增 `render/VerticalView.h`：`FloorView`、`VisibleFloors`（地上按 `floorBelow/floorAbove`，室内 above 上限 1，地下室不显示上层）、`FloorAlphaFor`（当前 1.0、下层 0.45、上层 0.35）与 `AllFloors` 回退。`CollectWorld` 只收集可见层，当前层 `roomId` 与 z=0 地面 `roofOwnerRoom` 分离；`PushObject`/`FillEntityDrawItem` 删除 z≥1 统一 35%，改为逐层 alpha；`CutawayUpperLayersInRooms` 只隐藏 `z>playerZ`，`FadeOccludingWalls` 只淡出当前层，`ShouldHideUpper` 接收 `playerZ`。`PlayerRoomId(z)`、窗格扒看、视线、剖切缓存/重建均按 z；玩家在二楼时额外保留地面房间供屋顶归属。相机用 `VerticalCameraTarget` 统一视觉 z 偏移；`GridPick` 增加 z；天气雾按 `VisibleFloors` 只画 PZ z=0/1。
+- **踩坑**：`GridPick` 原本没有 z，鼠标拾取只能隐式带层；T7 补 `z` 后测试才能验证二楼拾取。另室外默认 FOV 只着色当前层，非当前楼层保留 alpha；逐层 FOV 记忆仍留 T8。
+- **测试**：`M38-T7*` Release/Debug **3/3（50 assertions）**；`M38-*` Release/Debug **30/30（362）**；Release 全量 **1261/1261（146819）** 干净；Python **132/132**；`M36*` 20/20（182）、`M14-T1*/M14-T10*` 5/5（35）、`M37-*` 54/54（642）、`M4-T6*/M4-T7*` Release 16/16（119，A* 3.1904ms）。Debug `M4-T6*` 首轮 6.8443ms 触发既有 5ms 墙钟门槛，隔离 3/3 通过（3.1129/4.9266/4.9048ms）；Release 通过。Debug 全量 **1257/1261（146778/146782）**，4 个失败为重负载/网络时序（非 T7 渲染用例）：`M31-T9` 64.8 分钟 soak `uniqueChunks=722/1296`，以及 `X-F1`/`M22-F1`/`M23-F2a-T6` 的 `PumpUntil` 超时；Release 全量干净。
+- **手动**：1280 截图 `build/m38_t7_smoke/ground_inside.png`（一楼当前层不透明）、`build/m38_t7_smoke/final_upper.png`（二楼当前层不透明、下层半透明）、`upper_edge.png`（二楼边缘/楼梯）、`upper_window.png`（二楼窗）、`stairs_ground.png`（一楼楼梯）、`outside_no_fov.png`（关闭 FOV 查看两层）；`build/m38_t7_smoke/outside_default.png` 为默认当前层 FOV 对照，所有 stderr 为空。日志 `垂直裁剪：开关=on 下层=1 上层=1 alpha=0.45/0.35`，玩家 z=0/1 相机就位；`--render.verticalCulling=false` 烟测通过。
+- **限制**：地下室入口需 T9；默认 FOV 只着色当前层，T8 才按层记忆/隔离；玩家建造/门仍只 z=0；跨层窗口只做同层剖切。构建日志 `build/m38_t7_build_release5.log`、`build/m38_t7_build_debug1.log`、`build/m38_t7_build_release8.log`；测试日志 `build/m38_t7_targeted_release1.log`、`build/m38_t7_m38_release2.log`、`build/m38_t7_release_full2.log`、`build/m38_t7_debug_full1.log`、`build/m38_t7_m4_debug_isolate*.log`。未提交 Git，下一步 **M38-T8**。
+
+## 2026-12-01 M38-T6 同层交互、战斗、搜刮与实体查询
+
+用户要求继续下一步；T6 收口“默认 z=0”的交互/战斗/搜刮/实体查询。`CombatSystem::Candidate` 增加 z，扇形判定前拒绝异层；火焰/陷阱/电网/投射物/投掷各自保留同层过滤；`SettlementNpc` 的守卫/夜袭目标选择与攻击、`WorldSimulation` 的 NPC 伤害回调补同层校验。`WorldDemoState` 的门/床/玩家建造/维修/拆除固定 z=0 并提示“只能在底层…”，设施/仓库/载具/动物尸体/采集点统一同层查询；`PickupLootItem`/`EquipLootItem`/`TakeAllFromLootContainer`/拆除仓库按同层+距离校验；采集/钓鱼/剥取跨层自动中断；二楼静态容器由 `SpawnHouseLootContainers(...,1)` 生成。服务器 `PlayerInventoryService` 的拾取/装备/搜刮/容器取物拒绝异层；`ServerHost` 的建造/门/电台/POI/载具/采集剥取补门禁；`ScriptApi::IsPassable` 增加 z 重载并同步 Lua/Python。
+- **踩坑**：跨层载具层禁改写原有“玩家与载具不在同一层”状态文案，首轮全量让 `M25-T3-V7` 失败；拆成“同层”与“仅底层”两条错误后恢复。
+- **测试**：`M38-T6*` **7/7（41 assertions）**；`M38-*` Release/Debug **27/27（312）**；Release 全量 **1258/1258（146769）** 干净；Python **132/132**。Debug `M4-T6*` 5ms 墙钟仍偶发 5.18ms，Release/隔离通过。
+- **手动**：`--world.debugPlayerZ=1 --world.debugPlayerX=71 --world.debugPlayerY=23` 日志 `玩家调试落位：z=1，格 (71, 23)`、`房屋战利品容器生成：3 个（z=0...），3 个（z=1 楼上）`；按 I/E 后 `搜索容器：表=village_crate，实体=85，z=1，结果 3 堆/9 件`，截图 `build/m38_t6_smoke/upper_container_final.png`，stderr 为空。
+- **限制**：门/床/玩家建造仍只允许 z=0；上层无玩家建造门，二楼战斗/门由自动化和服务器门禁覆盖，未单独重录手动烟测；POI 配置仍全量 z=0；逐层泛光灯/视野/天气雾留 T8；上层静态容器当前只对验收图显式 z=1。构建日志 `build/m38_t6_build_release10.log`、`build/m38_t6_build_debug3.log`、`build/m38_t6_build_release9.log`；测试日志 `build/m38_t6_targeted_release6.log`、`build/m38_t6_release_full10.log`、`build/m38_t6_m38_release6.log`、`build/m38_t6_m38_debug4.log`。未提交 Git，下一步 **M38-T7**。
+
+## 2026-12-01 M38-T5 3D 局部寻路、楼梯路径与跨层 AI
+
+用户要求继续下一步并参考 PZ 原代码；T5 让寻路/AI 不再把 z=1 当 z=0。`ChunkPassability` 从单层位图改为 `kFloorCount` 逐层位图；z=0 保留旧语义，z>0 无 Floor 或 `object.stairs_*` 端点即阻挡。`PathSnapshot` 复制逐层位图与区间内 `VerticalLink`（线程内只读），新增 `IsBlocked(gx,gy,z)`、`LinksAt`、`LinkIndicesAt`；`GridCell` 增加 z，`AStarOptions` 增加 `verticalCost`；A* 同层仍是 Octile + 禁穿角，垂直边只经 link 且双向用 `link.cost`，启发式加 z 差；同层查询只分配单层节点数组，避免破坏 M4 基线。
+`PathfindingService` 增加 `Submit(sx,sy,sz,gx,gy,gz)` 与 `IsPassable(x,y,z)`，`SetVerticalLinks` 由 `WorldSimulation` 在 `vertical.pathfinding3d && vertical.stairs` 时注入。`PathRequest.goalZ`、`Waypoint.z`；`PathFollowSystem` 在下一 waypoint 跨层时写 `VerticalTraversalRequest{resumePath=true}`，T4 完成后保留路点继续跟随；1.2s 未启动则回同层重试。`VerticalTraversalSystem` 增加非 PlayerTag 强制请求路径；`AiSystem` 用 3D walkable，起始 z 取 `Position`、目标 z 取 `lastKnownZ`，跨层目标不原地攻击；`PerceptionSystem` 视线改用逐层查询且不同层不可见。
+- **踩坑**：Perception 的 3D 查询语义是“可走”，首版 `LineOfSight` 把返回值误命名为 `blocked` 并反转，导致全量感知测试目标丢失；改成 `walkable` 后修复。另同层全层分配会让 Debug A* 墙钟抖动，改为同层只分配单层数组，Release 2270 格 2.3ms。
+- **测试**：`M38-T5*` Release **4/4（50 assertions）**（逐层位图、正向/反向/无 link/无地板 A*、服务 z 重载、PathFollow 续行/超时/点击端点解析、AI 目标 z 上楼）；`M38-*` Release **20/20（271）**；Release 全量 **1251/1251（146722，点击 helper 断言补齐前）**；Python **132/132**。Debug `M38-*` **20/20（271）**；`M4-T6*` Release 2.3ms 通过（Debug 5ms 墙钟门槛在 4.3–5.2ms 抖动，未作稳定门槛）。全量曾命中 M31-T9 快照/热重载/网络剥取时序 flake，隔离分别通过或下一次全量通过。
+- **手动**：`--world.debugPlayerX=70 --world.debugPlayerY=20 --world.debugPathGoalX=70 --world.debugPathGoalY=19 --world.debugPathGoalZ=1` 日志 `调试寻路目标：(70,19,z1)` → `楼梯过渡开始：m38_house_stairs（0→1，700ms，寻路续行=是）` → `楼梯过渡完成 ... 落点 z=1，格 (70.5, 19.5)`；截图 `build/m38_t5_smoke/path_up_after_1280.png`、`build/m38_t5_smoke/path_up_final_out.log`，上层拾取截图 `build/m38_t5_smoke/upper_1280.png`，stderr 为空。左键楼梯端点由 `ResolveVerticalClickGoal` 解析另一端，本地/服务器 `MoveTo` 共用；普通点击仍固定玩家当前层。
+- **限制**：全图跨层路线不承诺；跨层交互/战斗留 T6，楼层渲染裁剪留 T7，每层视野留 T8；网络客户端过渡预测/取消留 T7。构建日志 `build/m38_t5_build_release13.log`、`build/m38_t5_build_debug11.log`；测试日志 `build/m38_t5_release_full6.log`、`build/m38_t5_targeted_release_final2.log`。未提交 Git，下一步 **M38-T6**。
+
+## 2026-12-01 M38-T4 楼梯过渡、楼层切换与视觉平滑
+
+用户要求继续下一步并参考原代码；T4 让玩家真正上下楼，仍按检查点先完成单机，服务器走同一权威系统。对照 PZ `IsoGridSquare.isFreeOrMidair` 的楼梯格通行例外与 `isSameStaircase` 的 N/W 楼梯方向/同组语义，项目仍用 `verticalLinks` 的显式 `from/to`；facing 只影响外观，不改变上下方向。新增 `ecs::VerticalTraversal`（运行时、不存档）、`VerticalTraversalRequest`（E）与 `VerticalTraversalBlocked`（睡眠/建造/背包/觅食/钓鱼/收猎/驾驶/乘坐锁）；`game/VerticalTraversal` 纯逻辑校验端点半径、N/W 方向点积（0.5）、active link、目标可站、前后向与自动/E；`game/VerticalTraversalSystem` 在固定链 `PathFollowSystem` 后、`MovementSystem` 前运行，开始/过渡中清零 MoveIntent/Velocity 并取消路径，`progress` 按 `duration` 推进，视觉 x/y/z 用 smoothstep；完成写 `Position` 后 `TeleportBody` 切层，受伤/死亡/状态锁/目标失效按最近或起点收尾，冷却 0.35s。`WorldSimulation` 读取 `vertical.stairs/autoStairs/triggerRadius/transitionSeconds`，`WorldDemoState` 相机和 `RenderCollectSystem` 实体绘制使用视觉 x/y/z；新增 `--world.debugPlayerX/Y` 验收定位。
+- **踩坑**：反向测试一度只验证纯函数，系统仍把 `from/to` 固定为 link 方向，导致从二楼按 S+A 显示 0→1 并留在二楼；补 `start->reversed` 交换端点与系统正反向测试后修复。
+- **测试**：`M38-T4*` Release/Debug **6/6（64 assertions）**（正向/反向、N/W、侧向、半径、手动、阻挡、重复/冷却、受伤/死亡、`ServerHost` 权威路径、视觉插值）；`M38-*` Release **16/16（221）**；Release 全量 **1247/1247（146678）**；Debug `M4-T3*/M4-T4*/M4-T6*/M38-*` **30/30（329）**（A* 3.97ms）；Python **132/132**。首轮全量命中既有 M31-T9 快照 25.07ms 与 M32-T5 时序 flake，隔离分别 **2/2（36）**、**5/5（117）** 通过后复跑全绿。
+- **手动**：`--world.debugPlayerX=70 --world.debugPlayerY=20` 一楼 W+D 上楼，日志 `楼梯过渡开始/完成 ... 落点 z=1，格 (70.5,19.5)`；`--world.debugPlayerZ=1 --world.debugPlayerX=70 --world.debugPlayerY=19` 二楼 S+A 下楼，日志 `（1→0）` 落点 z=0；截图 `build/m38_t4_smoke/m38_t4_up_before_1280.png`、`m38_t4_up_after_1280.png`、`m38_t4_down_before_1280.png`、`m38_t4_down_after_1280.png`，stderr 为空。
+- **限制**：网络客户端预测/取消留 T7；3D A*/AI 留 T5；E 仅单机请求（服务器默认自动）；受伤/死亡/状态锁会取消；过渡中保存按起点安全格落盘。构建日志 `build/m38_t4_build_release6.log`、`build/m38_t4_build_debug5.log`。未提交 Git，下一步 **M38-T5**。
+
+## 2026-12-01 M38-T3 分层碰撞、地板支撑与上层边缘
+
+用户要求继续下一步并参考 PZ 原代码；T3 先只做“能站在指定层并只和同层碰撞”，楼梯过渡留 T4。对照 PZ `IsoGridSquare.TreatAsSolidFloor()`（solidfloor 或 HasStairs）与 `isFreeOrMidair` 的楼梯通行例外，项目采用更小的同层规则：`WorldQueries::HasStandableFloor` 在 z=0 保留默认地面/水面，z!=0 要求 Floor 层或 `object.stairs_*` 端点，普通 wall/furniture 不算地板；`IsSquareBlocked` 在 z!=0 无地板时直接阻挡，`IsWalkableAt` 为其反向。`PhysicsWorld::BuildChunkStatics` 现在遍历全部楼层，静态体 `1<<floor`、动态体 `1<<(16+floor)`，静态只与同层动态、动态与同层静态/动态碰撞；`SetBodyFloor` 在创建/传送后同步 broadphase 过滤并清旧 pair；`SetBuildAllFloors(false)` 让 `vertical.enabled=false` 回退为只生成 z=0。`MovementSystem` 新增 `SetWalkableQuery`，目标格无地板时按轴回退，`WorldSimulation` 只对 z!=0 接地板查询，z=0 物理/A* 保持旧规则。`WorldDemoState::IsSolidSquare` 增加 z，点击校验传玩家 z（3D 寻路仍待 T5，非底层点击明确提示），`CanPlaceBuild` 在非底层返回“只能在底层建造”；新增 `--world.debugPlayerZ=1` 调试落层，找不到可站立格回退 z=0。PZ 只参考行为，未复制字段/常量/素材。
+
+**测试**：新增 `M38-T3*` **3/3（30 assertions）**（地板/阻挡/楼梯端点、静态体楼层隔离与回退、MovementSystem 对角边缘按轴停步）；Release 全量 **1241/1241（146613）**；Debug 定向 **169/169（2750）**（首轮 A* 性能 5.22ms 抖动，M4-T6 隔离 **14/14（108）** 通过；首轮 Release 命中既有 M30-T6 网络时序 flake，复跑通过）；Python **132/132**。构建 Release/Debug 应用与测试目标通过（`build/m38_t3_build_release4.log`、`build/m38_t3_build_debug4.log`），无新增代码警告。手动 `--world.debugPlayerZ=1` 日志 `玩家调试落位：z=1，格 (70, 24)`，截图 `build/m38_t3_smoke/m38_t3_upper_1280.png`、`m38_t3_upper_wall_1280.png`，D 键向屏幕右走到 (74.1,19.5) 停步，stderr 为空；demo 上层为封闭房间，无栏杆楼板边缘由单测覆盖。限制：T4 之前不能用楼梯切换楼层，T5 之前无 3D A*，T6/T8 之前无同层交互与独立视野；未提交 Git。下一步 **M38-T4**。
+
+## 2026-12-01 M38-T2 垂直连接数据、楼梯占位与两层验收地图
+
+用户要求继续下一步；T2 只让地图描述并绘制楼梯，不要求能走。`MapLoader::Meta` 新增 `verticalLinks`、`rejectedVerticalLinks` 与按原因计数；`world/VerticalLink.h/.cpp` 做 id/facing/坐标/相邻/层差/数值范围纯校验，`game/VerticalLinkRegistry` 在两端 chunk Loaded 后检查端点地板与 `blocksMovement`，按端点建只读索引；`WorldSimulation` 持有 registry 并在 `StreamAt`/`StreamAtFocuses` 处理完 chunk 后刷新，`GameContext` 暴露只读指针。`config/game.json` 新增 `vertical.enabled=true`；旧地图/无 links 路径完全跳过。`docs/mapformat.md` 2.1、`docs/modding.md` 3.6.1、`docs/art-pipeline.md` 补契约与只读限制。
+
+**资源/地图**：`assets/asset_manifest.json` 增加 `object.stairs_bottom_n/w`、`object.stairs_top_n/w`，由 `gen_placeholder_atlas.py`/`gen_art_slice.py` 生成 4 张 64×128 自制占位帧（`atlas_own` 194 帧），不复制 PZ 资产。新增 `tools/gen_vertical_demo.py` 生成 `assets/maps/vertical_demo_m38`：10×8 chunks、4 个非稀疏 chunk、2 个房间（z=0/z=1）、114 objects（含 48 块楼上木地板）、1 条跨 chunk 链接 `m38_house_stairs` `(70,20,0)→(70,19,1)`；固定 seed 20261201，stats 写 `assets/maps/vertical_demo_m38_stats.json`，mapHash `80aac78f893215f2`。中途修正生成器写出世界坐标而非 chunk 局部坐标的问题，否则 stairs 端点会落在 (140,42) 一类错误位置。
+
+**测试**：`M38-T2*` Release/Debug **3/3（62 assertions）**（VerticalLink 契约/LoadMeta 合法+非法去重/registry 两端加载+阻挡+总开关/实际验收地图端点）；Release 全量 **1238/1238（146583）** 干净；Debug 定向回归 `M3-*/M4-*/M10-*/M13-*/M36-*/M37-*/M38-*` **154/154（2649）**；Python **132/132**（新增 4 个 vertical demo 测试，art 楼梯契约也通过）。构建 Release/Debug 应用与测试目标通过（`build/m38_t2_build_release_final2.log`、`build/m38_t2_build_debug_final2.log`），仅既有 C4244/C4456。手动以 1280×720 启动 `vertical_demo_m38`，日志 `verticalLink 启用: m38_house_stairs（0→1）`，截图 `build/m38_t2_smoke/m38_t2_two_story_1280.png`，stderr 为空；截图能看到砖墙/木地板的两层外观。限制：T2 不支持上楼，楼梯仍无碰撞/寻路/交互；负 z 与地下室留 T9。未提交 Git。下一步 **M38-T3**。
+
+## 2026-12-01 M38-T1 楼层索引与 z 数据通道统一
+
+用户要求开始按 `docs/26-M38垂直世界2.0.md` 逐步实现。T1 只做数据通道，不改变玩法：`core/Constants.h` 新增 `kMinZ=0`、`kFloorCount`、`IsValidZ`、`FloorIndex`、`FloorFromIndex`、`FloorMaskBit`、`kAllFloorMask`、`FloorOffsetPx`；`Chunk::Index`/`kSquaresPerChunkAllZ` 改用 floor index，`NonEmptyZMask` 从 8 位扩到 16 位，`MarkZUsed` 只接受合法 z。`MapLoader` z 范围、`ChunkDiff` 遍历/校验、`ChunkData` 对象/房间断言、`ComponentRegistry` Position、`EntityReplication` Position/FireAnchor、`ScriptApi`、`WorldSound`、`ServerHost`、`FireSystem` 全部走 `IsValidZ`；`WorldDemoState` 的逐层收集/16 位 mask/`WorldSquareExistsAt`/`RoomIdAt` 同步统一。`kMinZ` 仍为 0，负 z 与地下室留 T9；`Position.z` 仍 int32，未新增字段、未升 codec/协议版本，旧地图/旧存档/玩法不变。
+
+测试：新增 `tests/test_vertical_world.cpp`，`M38-T1*` Release/Debug **4/4（65）**（floor helper、16 位 mask/z=1 索引、z=1 ChunkDiff 编解码与非法 z、Position z=1 复制往返）；Release 全量 **1235/1235（146522）** 干净；Debug 定向回归 `M3-*/M4-*/M10-*/M13-*/M36-*/M37-*/M38-T1*` **151/151（2587）** 干净。Debug 全量尝试 600s 超时（停在既有 M34 投掷/陷阱长用例），未得到失败结论。构建 Release/Debug 应用与测试目标通过（`build/m38_t1_build_release2.log`、`build/m38_t1_build_debug2.log`），仅既有 C4244/C4456 警告。日志 `build/m38_t1_targeted_release2.log`、`build/m38_t1_targeted_debug2.log`、`build/m38_t1_release_full2.log`、`build/m38_t1_targeted_debug_regression2.log`。限制：碰撞、寻路、交互、渲染裁剪、相机/鼠标拾取仍大量固定 z=0，按 T3–T8 逐个处理；`kMinZ=0` 下无法启用地下室。下一步 **M38-T2**（`verticalLinks` 契约、楼梯占位资源、独立验收地图）。未提交 Git。
+
+## 2026-11-26 M37-T38 天气雾 PZ 空块/未加载格室外语义
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.renderRowsBehind`：`chunkMap.getGridSquare(x,y,z)` 为 null 时 `var7` 保持 true，直接 `startFogRectangle`；非 null 格只有 `!isExteriorCache || isInARoom` 才判为无雾。因此地图边缘、未加载 chunk、空块在 PZ 仍会铺雾，不会因格为空/未加载而断开行段。项目此前要求 `WorldSquareExistsAt`（已加载且非空）且 `RoomIdAt<0`，会在这些位置留下雾洞。实现：`WeatherFog.h` 新增 `WeatherFogPzSquareCastsFog(squareExists, roomId, layerZ)`；z=0 只按 `roomId<0` 起雾，null/空块按室外，z>0 仍要求格存在以保护项目稀疏上层；`WorldDemoState` 的 span 判定改用 helper，日志新增 `空块=PZ`。无新配置/shader/uniform/顶点布局/绘制批次/存档/协议。
+
+测试：`M37-T38*` 1/1（14，覆盖 z=0 null/空块/室外/房间、z=1 空层保护、非法层、空块桥接与房间截断）；`M37-*` Release/Debug **54/54（642）**；Release 全量首轮命中既有 X-F1 双客户端时序 flake（2 个断言失败），隔离 `X-F1*` **13/13（482）** 通过后复跑 **1231/1231（146456）** 干净；Debug M37 定向 **54/54（642）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_empty_square_t38/before_normal.png`/`after.png` 为正常 1920 村落，均 83 行/127 个四边形，均值约 `100.89/101.29/97.21` → `101.55/101.77/97.73`（差异来自风相位/场景动画，不能归因）；`before.png`/`after_edge2.png` 为相机移至空区/地图外的隔离对照，before 无雾行、after 为 83 行/73 个雾四边形，RGB 均值 `8.29/11.27/13.24` → `79.43/83.76/87.18`，`changed>8` 约 `94.335%`，证明空块从无雾变为连续雾层。日志 `build/m37_t38_targeted.log`、`build/m37_t38_m37_release.log`、`build/m37_t38_m37_debug.log`、`build/m37_t38_release_full.log`、`build/m37_t38_release_full2.log`、`build/m37_t38_isolate_xf1.log`、`build/m37_t38_python.log`，构建 `build/m37_t38_build_release.log`、`build/m37_t38_build_debug.log`，截图脚本 `build/m37_t38_edge.ps1`（空区）与 `build/m37_t37_default_alpha.ps1`（normal），before exe 保留在 `build/m37_t38_before/`。限制：PZ 对 z>0 null 格也起雾，项目因无 z=1 户外数据仍保留存在性保护；`RoomIdAt` 对室内空格的房间归属依赖地图数据；空区截图是隔离演示，不是正常游玩视野；before/after 两次启动的风相位/场景动画不同；未提交 Git。
+
+## 2026-11-26 M37-T37 天气雾 PZ 行 alpha 默认对齐
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.renderFogSegment`：行段最终 alpha 只由 `baseAlpha`（`fogIntensity`）、`row % renderEveryXRow`、`fog.frag` 的 `alphaCircle`/`alphaBorders` 与 `layerAlpha` 决定，没有额外的逐行 alpha 缩放。项目 T13 的 `weatherFogRowAlpha=0.20` 在 T30–T36 已对齐 baseAlpha/边界/行矩形后，仍把每行 alpha 再压到 1/5，发货默认雾几乎不可见。实现：保留 `weatherFogAlpha=0.38` 作为项目总强度（同时服务 T12 回退），把 `render.weatherFogRowAlpha` 默认从 0.20 改为 1.0（成员/配置读取/`config/game.json`），启动日志新增 `行alpha基准=PZ`；无新配置键/shader/uniform/顶点布局/绘制批次/存档/协议。尝试过把 `weatherFogAlpha` 也改成 1.0：1920 夜间默认场景全屏均值约 `77.25/76.11/67.70` → `126.56/128.73/129.64`，雾呈整屏白毯，已回退为 0.38（对照 `rejected_full_alpha.png`）；最终 after 为 `101.08/101.24/97.12`，雾层可见且墙面仍可辨认。
+
+测试：`M37-T37*` 1/1（6，覆盖发货 `weatherFogRowAlpha=1.0`/`weatherFogAlpha=0.38`、`baseAlpha=0.323`、行 alpha 直接使用 baseAlpha 与 layer 0.5 组合）；`M37-*` Release/Debug **53/53（628）**；Release 全量首轮 **1230/1230（146443）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_default_alpha_t37/before.png`（T36 exe、CLI `0.38/0.20`）、`after.png`（T37 默认 `0.38/1.0`）、`diff.png`、`diff.txt`；两图均 83 行/127 个四边形、相机格一致，after 配置日志 `强度=0.38 行alpha=1.00 行alpha基准=PZ 圆=0.10/2.50`；全屏 RGB 均值 `77.25/76.11/67.70` → `101.08/101.24/97.12`，均值绝对差 `30.87/28.71/32.17`，`changed>8` 约 `80.073%`；房屋分带（右/上/中）均值约 `+14.8/+18.6/+21.9`、`+15.2/+21.2/+25.0`、`+10.1/+13.5/+14.9`，地面约 `+33～+43`。日志 `build/m37_t37_targeted.log`、`build/m37_t37_m37_release.log`、`build/m37_t37_m37_debug.log`、`build/m37_t37_release_full.log`、`build/m37_t37_python.log`，构建 `build/m37_t37_build_release.log`、`build/m37_t37_build_debug.log`，截图脚本 `build/m37_t37_default_alpha.ps1`、差异 `build/m37_t37_diff.py`，before exe 保留在 `build/m37_t37_before/`。限制：before/after 两次启动的风缩放/场景动画不同（before `(4.24,-2.73)`、after `(2.42,-1.56)`）；出生点预置动物攻击导致 HUD/生命值不同；1.0 行 alpha 在强雾/雨/寒潮下的观感待用户实机确认，可把 `weatherFogRowAlpha` 调回 0.20–1.0；T12 回退不读取该键，视觉不变。未提交 Git。
+
+## 2026-11-26 M37-T36 天气雾 PZ 行间绘制顺序
+
+用户要求继续下一步并参考原代码。对照 PZ `IsoCell.performRenderTiles`：每个 z 层先画地面/积水等，再 `ImprovedFog.startRender(playerIndex, z)`；随后对需要 `renderMinusFloor` 的格先调用 `ImprovedFog.renderRowsBehind(square)` 刷出严格位于该格之前的雾行（`x+y < 当前行`），再画该格墙/对象/角色；当前行的雾段在进入下一行或层尾 `endRender` 时才提交。也就是说行 R 的雾盖住行 ≤R 已画出的世界内容、位于行 >R 的内容之后，不是整批画在所有 stage1 精灵之前的全屏层。项目 T35 前逐像素雾一次性提交在墙/家具/实体之前，世界对象完全不被雾覆盖。实现：`WeatherFog.h` 新增 `WeatherFogRowKey` 与 `WeatherFogRowsThrough`（按 `(z, diag)` 严格小于当前项的前缀计算刷出行数，cursor 夹紧/不重复）；`WorldDemoState` 用 `m_weatherFogRowDraws/m_weatherFogRowKeys` 缓存每行四边形，`PrepareWeatherFog` 只准备，`DrawWorld` 的 stage1 循环在每项前 `FlushWeatherFogRows(batch, item.z, item.diag)`、末尾刷完；`DrawFogOfWar` 移到 stage1 之前，T12 回退仍整批先于 stage1。日志新增 `行插入=PZ`；无新配置/shader/uniform/顶点布局/存档/协议。代价是每行插入会切分 SpriteBatch 批次，1280 夜间同场景 40s 采样 drawcall `101–103 → 186–191`、批次 `6 → 90–92`（FPS 受 VM/场景移动影响未作结论）；1920 强雾 drawcall 约 `229`。
+
+测试：`M37-T36*` 1/1（18，覆盖空表、z 层边界、同层 diag 严格前缀、cursor 不重复与越界夹紧）；`M37-*` Release/Debug **52/52（622）**；Release 全量首轮 **1229/1229（146437）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_interleave_t36/before.png`（T35 旧 exe、同 save、动物关闭）、`after.png`、`diff.png`、`diff.txt`；两图均 83 行/127 个四边形且相机格一致，after 日志 `行插入=PZ`；全屏 RGB 均值 `129.13/131.94/133.45` → `129.48/132.32/133.86`，均值绝对差 `8.66/8.46/9.07`，`changed>8` 21.92%；`center_scene` 绝对差约 `9.65/9.63/10.51`，房屋分带（右/上/中）均值 `+1.75/+1.53/+1.99` 以上，与雾行覆盖本行/更远行墙面一致。日志 `build/m37_t36_targeted.log`、`build/m37_t36_m37_release.log`、`build/m37_t36_m37_debug.log`、`build/m37_t36_release_full.log`、`build/m37_t36_python.log`，构建 `build/m37_t36_build_release.log`、`build/m37_t36_build_debug.log`，截图脚本 `build/m37_t36_interleave.ps1`、差异 `build/m37_t36_diff.py`、性能 `build/m37_t36_perf.ps1` 与 `build/m37_t36_perf2/3/`。限制：before/after 两次启动的首条 `风缩放` 均为 `(1.82,-1.17)`，但截图时刻累计相位/场景动画仍可能不同；出生点预置动物攻击导致 HUD/生命值不同；默认 alpha 下行间雾对墙面较克制，截图用 alpha=1/rowAlpha=1 放大差异，不是发货默认；T12 回退仍整批先于 stage1；用户实机观感待确认。未提交 Git。
+
+## 2026-11-26 M37-T35 天气雾 PZ 雾色直接使用
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.update`/`renderFogSegment`：`colorR/G/B = climateManager.getColorNewFog().getExterior().r/g/b`，`renderFogSegment` 通过 `setColorInfo(colorR,colorG,colorB,1.0F)` 传给 `fog.frag`；片元最终颜色是 `n*colorInfo.rgb`，没有额外乘全局光照/夜晚暗度。项目 T14 后逐像素路径仍乘 `0.58+0.42*ambient`，夜间会把雾色二次压暗。实现：`WeatherFog.h` 新增 `WeatherFogPzColorByte`（0–1 转字节、NaN/越界回退）；`DrawWeatherFogPerPixel` 直接使用 `weather.fogColorR/G/B`，T12 `DrawWeatherFogLegacy` 仍先乘旧 `light`；日志新增 `雾色=PZ`。无新配置/shader/uniform/顶点布局/绘制批次/存档/协议。
+
+测试：`M37-T35*` 1/1（7，覆盖字节转换/上下限/NaN/默认雾色）；`M37-*` Release/Debug **51/51（604）**；Release 全量首轮 **1228/1228（146418）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_color_t35/before.png`（T34 旧 exe、同 save、23:53）、`after.png`（T35、23:54）、`diff.png`、`diff.txt`；两图均 83 行/127 个四边形，after 日志 `雾色=PZ` 且 `雾色=(0.89,0.92,0.94)`；全屏 RGB 均值 `108.34/110.28/111.01` → `128.40/131.02/132.48`，`changed>8` 79.637%。日志 `build/m37_t35_targeted.log`、`build/m37_t35_m37_release.log`、`build/m37_t35_m37_debug.log`、`build/m37_t35_release_full.log`、`build/m37_t35_python.log`，构建 `build/m37_t35_build_release.log`、`build/m37_t35_build_debug.log`，截图脚本 `build/m37_t35_night_color.ps1`、差异脚本 `build/m37_t35_diff.py`。限制：before/after 是 T34/T35 两次启动，时间/风相位/场景动画有差异；截图用 alpha=1/rowAlpha=1 放大差异，不是发货默认；T12 回退仍保留旧暗度；用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T34 天气雾 PZ 行矩形水平边界
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.renderFogSegment`：`var4 = IsoUtils.XToScreenExact(startX,startY,Z,0) - 32*TileScale`，`var6 = IsoUtils.XToScreenExact(endX,endY,Z,0) + 32*TileScale`，高度 `96*TileScale`。PZ `TileScale=2`，`32*TileScale` 是半格；项目半尺度下左边界应是首格中心减 32px、右边界是末格中心加 32px，宽度等于连续格数×`kTileW`。项目 `WeatherFogMakeRowRect` 原先在 `halfW` 外又传 32px margin，实际每段左右多扩 32px。实现：删除 `kWeatherFogPzRowMargin` 与 margin 参数，`WorldDemoState` 不再传 `halfTileW`；行矩形从首格左边缘到末格右边缘，T29 的 96px 行高与顶部上扩保持不变；无新配置/shader/uniform/顶点布局/绘制批次/存档/协议。
+
+测试：`M37-T34*` 1/1（11，覆盖 3 格行宽/左右边缘、相邻段无缝、单格宽度、z=1 水平不变）；`M37-*` Release/Debug **50/50（597）**；Release 全量首轮 **1227/1227（146412）** 干净；Python **127/127**。T29 的 margin 断言移除、T13 行矩形期望更新，assertions 净增 10。视觉：`build/m37_weather_fog_row_rect_t34/before.png`（T33 旧 exe，同 save）、`after.png`、`diff.png`、`diff.txt`；1920 强雾前后均 84 行/128 个四边形（初始 83/127），仅每段左右各收回 32px；全屏 RGB 均值 `127.88/132.89/123.82` → `127.44/132.21/123.01`，`changed>8` 3.812%，左右 32px 均值绝对差约 0.60、0.60。日志 `build/m37_t34_targeted.log`、`build/m37_t34_m37_release.log`、`build/m37_t34_m37_debug.log`、`build/m37_t34_release_full.log`、`build/m37_t34_python.log`，构建 `build/m37_t34_build_release.log`、`build/m37_t34_build_debug.log`，截图脚本 `build/m37_t34_row_rect.ps1`、差异脚本 `build/m37_t34_diff.py`。限制：before 是保留的 T33 exe 两次启动，风相位/雾强有差异，截图只作回归；几何精确值由单测覆盖；未改 T12 回退、shader 内上下边界或用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T33 天气雾 PZ 行 alpha 无屏幕行权重
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.renderFogSegment`：它只把 `baseAlpha` 写入 `textureInfo.z`，按 `row % renderEveryXRow` 选行；`fog.frag` 的最终 alpha 是 `baseAlpha × alphaCircle × borderAlpha × layerAlpha`，顶/底渐变完全由 `alphaBorders` 在每个 96px 行矩形内按 `p.y` 计算，没有额外的屏幕 Y 行权重。项目 T13 的 `WeatherFogRowWeight` 在逐像素路径重复做了一次屏幕顶/底衰减，并把权重小于 0.003 的行剔除。实现：`WeatherFog.h` 新增 `WeatherFogPzRowAlpha(baseAlpha, weatherFogRowAlpha, layerAlpha)`（非法值回退 0、三项夹紧相乘）；`DrawWeatherFogPerPixel` 用它计算行 alpha，移除 `WeatherFogRowWeight` 调用与行剔除；T12 回退仍保留旧行权重，日志新增 `行权重=PZ`。无新配置/shader/uniform/顶点布局/绘制批次/存档/协议。
+
+测试：`M37-T33*` 1/1（8）、`M37-*` Release/Debug **49/49（587）**；Release 全量首轮 **1226/1226（146402）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_row_weight_t33/before.png`（复用 T32 after）、`after.png`、`diff.png`、`diff.txt`；1920 强雾全屏 RGB 均值约 `120.28/126.12/112.59` → `127.80/132.83/123.70`，`changed>8` 约 `25.659%`；顶/中/底 20/60/20 分带均值差约 `+12.83/+14.87/+21.12`、`+0.95/+0.74/+1.25`、`+21.90/+16.48/+30.66`，与只移除屏幕顶/底行权重一致；after 日志 `室外行数=83 雾四边形=127 ... 边界合成=min 行权重=PZ ... 室内=on 圆=0.00/1.25`（T32 after 67/119）。日志 `build/m37_t33_targeted.log`、`build/m37_t33_m37_release.log`、`build/m37_t33_m37_debug.log`、`build/m37_t33_release_full.log`、`build/m37_t33_python.log`，构建 `build/m37_t33_build_release.log`、`build/m37_t33_build_debug.log`，截图脚本 `build/m37_t33_row_weight.ps1`、差异 `build/m37_t33_diff.py`、分带统计 `build/m37_t33_band_stats.py`。限制：before 复用 T32 after，不是同一次启动的纯 A/B；两次相机/风场/雾强不同；T33 保留 `weatherFogRowHeight/RowAlpha` 调参，不改 T12 回退或矩形内上下边界；用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T32 天气雾 PZ alphaBorders 边界合成
+
+用户要求继续下一步并参考原代码。对照 PZ `media/shaders/fog.frag::alphaBorders`：顶/底/左/右四个边权重是通过连续 `min` 合成 `borderAlpha`，不是把水平与垂直权重相乘；矩形局部 `p.y` 由 `rectangleInfo`/`coord` 直接得到 0–1，不需要 `fract`。项目 `WeatherFogBorderAlpha` 早就是 min，但 `fs_fog.sc` 写成 `edgeX * edgeY`，行段角部会双重变淡；`fract(v_texcoord0.y)` 还会让底边精确 1.0 回绕到 0。实现：`WeatherFog.h` 新增 `WeatherFogPzBorderCompose`（非法值回退 0、两轴夹紧后取 min），`WeatherFogBorderAlpha` 复用它；`fs_fog.sc` 改为 `localY=clamp(v_texcoord0.y,0,1)` 与 `border=min(edgeX,edgeY)`；逐行日志新增 `边界合成=min`。无新配置/uniform/顶点布局/绘制批次/存档/协议。
+
+测试：`M37-T32*` 1/1（11）、`M37-*` Release/Debug **48/48（579）**；Release 全量首轮 **1225/1225（146394）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_border_min_t32/before.png`、`after.png`、`diff.png` 与同名日志；1920 室内强雾全屏 RGB 均值约 `120.17/125.97/112.48` → `120.28/126.12/112.59`，均值绝对差约 `0.5403/0.5185/0.6053`，`changed>8` 约 `0.891%`；after 日志 `室外行数=67 雾四边形=119 上层四边形=0 ... 行偏移=PZ 边界合成=min 边=0.38/0.24 ... 室内=on 圆=0.00/1.25`。日志 `build/m37_t32_targeted.log`、`build/m37_t32_m37_release.log`、`build/m37_t32_m37_debug.log`、`build/m37_t32_release_full.log`、`build/m37_t32_python.log`，构建 `build/m37_t32_build_release.log`、`build/m37_t32_build_debug.log`、着色器 `build/m37_t32_shader_build.log`，截图脚本 `build/m37_t32_border.ps1`、差异脚本 `build/m37_t32_diff.py`。限制：仍用四边形 UV 的 0–1 局部坐标近似 PZ 的实际矩形 `rectangleInfo`；全屏室外行段的侧边多在屏幕外，角部差异不如顶/底边明显；A/B 两次启动含风场/时间差；不改项目 `weatherFogRowAlpha`/`rowWeight` 调参或 T12 回退；用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T31 天气雾 PZ zLayer 层 alpha 语义
+
+用户要求继续下一步并参考原代码。对照 PZ `IsoCell.performRenderTiles`：每个可见 z 层分别调用 `ImprovedFog.startRender(var3, var10)`；`startRender` 只处理 z<2，玩家在房间内且 z>0 时跳过，`screenInfo.w = zLayer > 0 ? secondLayerAlpha : 1.0`，而 `secondLayerAlpha` 高质量为 0.5、低质量为 1.0。它不是同一地面行的第二遍叠雾。项目此前在 `DrawWeatherFogPerPixel` 里把 `layer=0/1` 叠在同一行，导致地面雾 overdraw 且低画质反而更浓。实现：`WeatherFog.h` 新增 `WeatherFogPzLayerAlpha`/`WeatherFogPzLayerVisible`；逐像素路径按 layerZ 扫描，行矩形传 `layerZ`、户外判定用 `RoomIdAt(..., layerZ)`，并用新增的 `WorldSquareExistsAt` 排除空 z=1；地面只绘制 z=0 单层，z=1 有数据时使用 PZ 上层 alpha，室内跳过。当前地图没有 z=1 户外数据，日志 `上层四边形=0 层alpha=0.50` 证明只去掉同层重复；T12 回退仍保留原两层雾团语义。无新配置/shader/uniform/绘制批次/存档/协议。
+
+测试：`M37-T31*` 1/1（14）、`M37-*` Release/Debug **47/47（568）**；Release 全量前两轮分别命中既有 `M32-T14`/`M23-F1-T7` 时序 flake（隔离 2/2、2/2 通过），第三轮 **1224/1224（146383）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_layer_t31/indoor-t31.png` 与 `indoor-t31.out.log`；1920 室内强雾全屏 RGB 均值约 `120.22/126.03/112.53`，T30 `indoor-pz.png` 对照 `126.53/132.28/122.20`；日志 `室外行数=67 雾四边形=119 上层四边形=0 画质=high 层alpha=0.50 室内=on 圆=0.00/1.25`。日志 `build/m37_t31_targeted.log`、`build/m37_t31_m37_release.log`、`build/m37_t31_m37_debug.log`、`build/m37_t31_release_full.log`、`build/m37_t31_release_full2.log`、`build/m37_t31_release_full3.log`、`build/m37_t31_python.log`，构建 `build/m37_t31_build_release.log`、`build/m37_t31_build_debug.log`，截图脚本 `build/m37_t31_layers.ps1`。限制：当前地图无 z=1 户外格，上层雾只由单元测试/helper 验证；T30/T31 截图两次启动含时间/风场差异；室内判断复用 z=0 `PlayerRoomId`；T12 回退仍沿用旧同层两层语义；用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T30 天气雾 PZ 室内 baseAlpha 语义
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.startRender`：玩家在房间内只把 alphaCircle 设为 `0/1.25`（低质量 `0/1.50`），`baseAlpha = fogIntensity` 不乘任何室内系数；`fog.frag` 的 alpha 是 `baseAlpha × alphaCircle × borderAlpha × layerAlpha`。项目逐像素路径此前用 `WeatherFogDensity(..., indoor)` 把 `weatherFogIndoorScale=0.18` 乘进 baseAlpha，导致从室内看窗外时雾整体过淡。实现：`WeatherFog.h` 新增 `WeatherFogPzDensity`，`DrawWeatherFogPerPixel` 只乘雾强和 `weatherFogAlpha`；`WeatherFogDensity` 保留给 T12 回退，继续使用 `weatherFogIndoorScale`；室内仍由 alphaCircle `0/1.25`（高）或 `0/1.50`（低）清雾。同时修正 T29 遗留的 `m_weatherFogRowHeight` 成员默认值 64→96。无新配置/shader/uniform/绘制批次/存档/协议。
+
+测试：`M37-T30*` 1/1（6）、`M37-*` Release/Debug **46/46（554）**；Release 全量 **1223/1223（146369）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_indoor_t30/indoor-before.png`（旧逻辑）与 `indoor-pz.png`（T30）均 1920 强雾，全屏 RGB 均值约 `104.54/110.56/88.42` → `126.53/132.28/122.20`，左侧室外 `122.69/112.11/96.14` → `146.82/144.60/138.72`；日志含 `室内=on 圆=0.00/1.25`，新日志 66 行（旧 67 行）。日志 `build/m37_t30_targeted.log`、`build/m37_t30_m37_release.log`、`build/m37_t30_m37_debug.log`、`build/m37_t30_release_full.log`、`build/m37_t30_release_full_clean.log`、`build/m37_t30_python.log`，构建 `build/m37_t30_build_release_clean.log`、`build/m37_t30_build_debug.log`，截图脚本 `build/m37_t30_indoor.ps1` 与临时 Lua mod `build/m37_t30_indoor_test_mods/`。限制：A/B 由临时传送 mod 到 `house_6` 后两次启动，时间/风场/雾强有差异；T12 回退仍保留室内衰减；用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T29 天气雾 PZ 行高基准统一
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.renderFogSegment`：`var8 = 96.0F * Core.TileScale` 是雾矩形高度；T13 的 `WeatherFogMakeRowRect` 已提供 96px 默认 helper，但 `config/game.json` 和 `WorldDemoState` 的 `weatherFogRowHeight` 仍为 64，实际绘制顶部少覆盖 32px。实现：`WeatherFog.h` 新增 `kWeatherFogPzRowHeight=96`、`kWeatherFogPzRowMargin=32` 并作为 `WeatherFogMakeRowRect` 默认参数；配置缺省值和发货配置统一为 96。行矩形顶部从 `row*16-48` 上移到 `row*16-80`，底部保持 `row*16+16`；宽度、z 偏移、shader/uniform/顶点布局/绘制批次不变。无新配置键、存档或协议字段。
+
+测试：`M37-T29*` 1/1（10）、`M37-*` Release/Debug **45/45（548）**；Release 全量首轮命中既有 `M30-T6` 双客户端闪避复制 timeout，隔离 2/2（56）通过后复跑 **1222/1222（146363）** 干净；Python **127/127**。视觉/日志：`build/m37_weather_fog_row_height_t29/` 的 64/96 1920 强雾截图与日志；64 显式覆盖 `行高=64`，96 默认 `行高=96`，均 67 行/201 个雾四边形，RGB 均值约 `131.51/135.87/132.38` → `135.89/140.74/139.54`；默认强度约 `98.45/102.36/81.63` → `100.28/104.60/84.69`。日志 `build/m37_t29_targeted.log`、`build/m37_t29_m37_release.log`、`build/m37_t29_m37_debug.log`、`build/m37_t29_release_full.log`、`build/m37_t29_release_full2.log`、`build/m37_t29_release_full3.log`、`build/m37_t29_python.log`，构建 `build/m37_t29_build_release_clean.log`、`build/m37_t29_build_debug.log`，截图脚本 `build/m37_t29_rows.ps1`。限制：96px 是项目 T13 helper 的 PZ 基准，不等于 PZ TileScale 运行时全部缩放；旧配置显式 64 仍有效；A/B 两次启动含风场/时间差；未做正式 FPS 基准，用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T28 天气雾 PZ 更新生命周期与 GameTime 0.8
+
+用户要求继续下一步并参考原代码。对照 PZ：`IsoWorld.update` 调用 `ImprovedFog.update`；后者把 `ClimateManager.getFogIntensity()` 设为目标并调用 `fogIntensity.update(GameTime.getMultiplier())`，而正常 X1 的 `getMultiplier` 末尾乘 `0.8F`；`startRender` 才检查 `FogQuality`，更新路径不依赖绘制质量，只有 `baseAlpha<=0` 才清零 `scalingX/Y`。实现：`WeatherFog.h` 新增 `WeatherFogPzTickMultiplier`（`tickDt×60×0.8`，上限 4 帧）；`WorldDemoState::OnTick` 调 `UpdateWeatherFogState`，用同一倍率推进雾强和风缩放；`DrawWeatherFog` 只绘制，关闭 `render.weatherFog`、逐像素 shader 回退或相机缺失都不再重置状态；雾强降到 0 才清风。新增状态日志 `天气雾状态：目标激活 ... 绘制=on/off ... 更新倍率=0.80`。无新配置/shader/uniform/绘制批次/存档/协议。
+
+测试：`M37-T28*` 1/1（7）、`M37-*` Release/Debug **44/44（538）**；Release 全量 **1221/1221（146352）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_update_t28/` 的 off/on 1920 截图与日志；off 日志 `目标激活 目标值=0.85 当前=0.00 绘制=off 画质=high 更新倍率=0.80`，on 日志同一状态行并出现 `雾强=0.01->0.85`、67 行/201 个雾四边形；off/on 全屏 RGB 均值约 `94.64/98.27/75.39` 与 `131.25/135.16/131.58`。日志 `build/m37_t28_targeted.log`、`build/m37_t28_m37_release.log`、`build/m37_t28_m37_debug.log`、`build/m37_t28_release_full.log`、`build/m37_t28_python.log`，构建 `build/m37_t28_build_release_clean.log`、`build/m37_t28_build_debug.log`，截图脚本 `build/m37_t28_update.ps1`。限制：项目固定 60Hz tick 与 PZ 实际 update 频率不同，用 `tickDt×60` 归一化；`weatherFog` 仍为启动配置，off/on 是两次启动对照；未做正式 FPS 基准，用户实机观感待确认。未提交 Git。
+
+## 2026-11-25 M37-T27 天气雾 PZ fogIntensity 平滑
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.update`：`fogIntensity = SteppedUpdateFloat(0, 0.005, 0, 1)`，目标每帧取 `ClimateManager.getFogIntensity()`，`update(GameTime.getMultiplier())` 步进；`ImprovedFog.init` 把当前值对齐目标，`baseAlpha` 为当前值，`baseAlpha<=0` 时清零 `scalingX/Y`。实现：`WeatherFog.h` 新增 `WeatherFogPzIntensityStep`；`WorldDemoState` 增加当前/目标/初始化状态，首次采样对齐目标，之后按 `frameDt×60×GameTime.SpeedScale` 步进，`DrawWeatherFogLegacy` 不再重置当前雾强；雾日志新增 `雾强=当前->目标`。无新配置/shader/uniform/绘制批次/存档/协议。
+
+测试：`M37-T27*` 1/1（15）、`M37-*` Release/Debug **43/43（531）**；Release 全量 **1220/1220（146346）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_intensity_t27/` 1920 截图与日志，`game.dayLengthMinutes=1` 下天气在游戏分钟 30.4 切雾，首条 `雾强=0.01->0.85`（199 个雾四边形，部分 alpha），22 秒后截图稳定；日志 `build/m37_t27_targeted2.log`、`build/m37_t27_m37_release.log`、`build/m37_t27_m37_debug.log`、`build/m37_t27_release_full.log`、`build/m37_t27_python.log`，构建 `build/m37_t27_build_release_clean.log`、`build/m37_t27_build_release2.log`、`build/m37_t27_build_debug.log`、`build/m37_t27_build_debug2.log`，截图脚本 `build/m37_t27_intensity.ps1`。踩坑：单测把 `0.126-0.005` 写成 `0.12`，实际 float 为 `0.121`，改用 `0.125-0.005=0.12` 后通过。限制：PZ 按世界更新 tick，本项目按渲染帧归一化并用 `GameTime.SpeedScale` 近似倍速；天气目标已有 30 分钟过渡；T12 回退沿用同一当前雾强；用户实机观感与正式 FPS 待确认。未提交 Git。
+
+## 2026-11-25 M37-T26 天气雾 PZ alphaCircle 玩家屏幕中心
+
+用户要求继续下一步并参考原代码。对照 PZ `fog.frag::alphaCircle`：`center=(0.5,0.5)`，再按 `worldOffset.z/screenInfo.x`、`worldOffset.w/screenInfo.y` 做右击视线偏移；`coord` 由 `gl_FragCoord-cameraInfo.xy`、`zoom` 和 `screenInfo.xy` 得到。PZ 相机正常跟随时 alpha 圆围绕玩家，本项目自由相机/巡航若固定屏幕中心会把近身清雾留在相机中心。实现：`WeatherFog.h` 新增 `WeatherFogPzCircleCenter(playerScreenX, playerScreenY, screenW, screenH)`，非法尺寸回退 `0.5/0.5`，越界夹到 `[-2,3]`；`WeatherFogShape` 增加 `circleCenterX/Y`，复用 `u_fogWind.zw` 传给 `fs_fog`，片元用 `distance(frag, circleCenter)` 计算 alpha 圆；`WorldDemoState` 用玩家 `Position` 经 `ToScreen` + `Camera::WorldToScreen` 得到屏幕圆心，无玩家时保持屏幕中心。无新 uniform/绘制批次/配置/存档/协议，T12 回退路径仍固定屏幕中心。
+
+测试：`M37-T26*` 1/1（14）、`M37-*` Release/Debug **42/42（516）**；Release 全量 **1219/1219（146330）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_circle_center_t26/` 1920 巡航强雾截图与日志，`world.autoCruise=true`、相机格 `(78,24)`、玩家屏幕圆心 `圆心=(0.37,0.40)`，67 行/231 个雾四边形；截图 `m37-weather-fog-circle-center-t26-fog.png`。日志 `build/m37_t26_targeted.log`、`build/m37_t26_m37_release.log`、`build/m37_t26_m37_debug.log`、`build/m37_t26_release_full.log`、`build/m37_t26_python.log`，构建 `build/m37_t26_build_release_clean.log`、`build/m37_t26_build_release2.log`、`build/m37_t26_build_debug2.log`，着色器 `build/m37_t26_shader_build2.log`，截图脚本 `build/m37_t26_circle_center.ps1`。踩坑：shader 首版 `clamp(vec, vec2(-2.0), ...)` 在 HLSL 交叉编译报参数数量错误，改为 `vec2(-2.0,-2.0)`；Debug clean 并行编译命中系统页文件/编译器堆限制，改用 `--parallel 1` 完成。限制：未复刻 PZ 右击相机控制器，用玩家屏幕位置表达同一清雾跟随语义；T12 回退仍固定屏幕中心；用户实机观感与正式 FPS 待确认。未提交 Git。
+
+## 2026-11-25 M37-T25 天气雾 PZ 雷暴 alpha 圆 0.6
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.startRender`：先判断载具 `getVehicle()!=null` 和室内，普通室外高质量为 `0.10/2.50`、低质量为 `0.16/3.00`；当 `WeatherPeriod.isTropicalStorm() || isThunderStorm()` 时，仅普通室外 `alphaCircleRad *= 0.6F`，载具 `0/2.0`（高）或 `0/2.6`（低）和室内 `0/1.25`（高）或 `0/1.50`（低）不受影响。实现：`WeatherParams.thunderStormChance=0.35`（0–1）按 `seed + rain block` 独立确定性哈希标记 `WeatherState.thunderStorm`，只对 `Rain` 块生效，不新增 `WeatherKind`；`WeatherStatusText` 显示“雷暴”；`WeatherFogQualityProfileFor`/`WeatherFogCircleProfileFor` 增加 `thunderStorm` 参数，载具/室内优先，普通室外半径乘 0.6；`WorldDemoState` 传入并记录 `雷暴/圆`。新增 `weather.thunderStormChance`，无存档/协议字段，T12 回退不变。
+
+测试：`M37-T25*` 2/2（19）、`M37-*` Release/Debug 41/41（502）；Release 全量 **1218/1218（146316）**；Debug M37 定向 **41/41（502）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_storm_t25/` 1920 雨天/雷暴截图与 `m37-weather-fog-storm-t25-*.out.log`，天气日志 `雨 雷暴=off/on`，雾日志 `雷暴=off 圆=0.00/4.00` / `雷暴=on 圆=0.00/2.40`，67 行/237 个雾四边形；A/B 是两次启动对照，含风场/时间差，不作为纯半径像素差指标。日志 `build/m37_t25_targeted.log`、`build/m37_t25_m37_release.log`、`build/m37_t25_m37_debug.log`、`build/m37_t25_release_full.log`、`build/m37_t25_python.log`，构建 `build/m37_t25_build_release_clean.log`、`build/m37_t25_build_debug_clean.log`，截图脚本 `build/m37_t25_storm_radius.ps1`、差异脚本 `build/m37_t25_diff.py`。限制：雷暴是确定性天气块标记，不是 PZ 独立 `WeatherPeriod`/热带风暴类型；无雷暴音效/闪电；雨雾密度沿用 0.12，截图观感克制；未做正式 FPS 基准。未提交 Git。
+
+## 2026-11-25 M37-T24 天气雾 PZ NoiseTexture 采样
+
+用户要求继续下一步并参考原代码。对照 PZ `fog.frag::fogNoise`/`alphaBorders`：`NoiseTexture` 的 R/G/B 各采样一次（偏移 `.00035/.00070/.00040`，B 3×），边界顶/底和最终收边读取 A 通道。实现：新增 `render/WeatherFogNoise.h`，按 PZ `fog_noise.png` 的 RGBA 通道统计（均值/标准差/范围）生成项目自有 512×512 RGBA8 周期 value-noise，不复制 PZ 资产；`SpriteBatch` 创建 `s_fogNoise` sampler（纹理单元 1）和 repeat/linear 纹理，`WeatherFogPerPixelReady()` 纳入纹理有效性；`fs_fog.sc` 改三次颜色纹理采样与三次边界 A 采样，删除 shader 内 `fogHash/fogNoise2/fogChannel`；纹理创建失败回退 T12。无新配置/存档/协议字段。
+
+测试：`M37-T24*` 1/1（16）、`M37-*` Release/Debug 39/39（483）；Release 全量 **1216/1216（146298）**（首轮命中既有 M23-F2b-T6 动物剥取网络时序超时，定向 2/2（51）后全量复跑干净）；Debug M37 定向 **39/39（483）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_noise_texture_t24/strong-high/` A/B 1920 截图，启动日志 `PZ 雾噪声纹理：512x512，生成 256 ms`；强雾 67 行/241 四边形，1 秒 RGB 均值差约 `2.3489/2.4646/2.9540`、裁剪雾区约 `2.9390/3.1734/3.8165`；首条 `风缩放=(0.34,-0.22)`。日志 `build/m37_t24_targeted4.log`、`build/m37_t24_m37_release.log`、`build/m37_t24_m37_debug.log`、`build/m37_t24_release_full3.log`、`build/m37_t24_python.log`，构建 `build/m37_t24_build_release_clean.log`、`build/m37_t24_build_debug_clean.log`，着色器 `build/m37_t24_shader_build.log`。限制：纹理是统计近似而非 PZ 原贴图；为启动耗时使用 512×512（约 256ms）；未做正式 FPS 基准。未提交 Git。
+
+## 2026-11-25 M37-T23 天气雾 PZ scalingX/Y 累计风缩放
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.update`：有雾时按 `windAngle - 3π/4`/`π - angle` 映射，`scalingX/Y += 风向 * windIntensity * GameTime.getMultiplier()`；`baseAlpha <= 0` 清零。`renderFogSegment` 把 `scalingX/Y` 作为 `scalingInfo.xy` 传入 `fog.frag`，R/G/B 以 `.00035/.00070/.00040` 偏移采样，B 3×。实现：`WeatherFog.h` 新增 `WeatherFogPzWindStep`；`WorldDemoState` 新增 `m_weatherFogPzWindScaling`（初始 1/1，无雾/关闭清零）与 `m_weatherFogPzFrameMultiplier`（`frameDt×60×0.8`，上限 4 帧），每帧累积，`weatherFogDriftSpeed/0.18` 作兼容缩放；`fs_fog` 的 `u_fogWind.xy` 改为累计偏移，`DrawWeatherFogSegments` 直接接收，日志新增 `风缩放=(x,y)`。无新配置/存档/协议字段，T12 回退仍用时间漂移。
+
+测试：`M37-T23*` 1/1（10）、`M37-*` 38/38（467）；Release 全量 **1215/1215（146282）** 干净；Debug M37 定向 **38/38（467）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_wind_scaling_t23/strong-high/` A/B 1920 截图，间隔 1 秒 RGB 均值差约 `3.6307/3.8368/4.5522`、裁剪雾区约 `4.3553/4.7398/5.5811`，`changed>8` 约 `12.436%`；强雾 67 行/241 四边形，首条日志 `风缩放=(0.71,-0.46)`。日志 `build/m37_t23_targeted.log`、`build/m37_t23_m37_release.log`、`build/m37_t23_m37_debug.log`、`build/m37_t23_release_full.log`、`build/m37_t23_python.log`，构建 `build/m37_t23_build_release_clean.log`、`build/m37_t23_build_debug_clean.log`，着色器 `build/m37_t23_shader_build.log`。限制：程序化 fractal 通道不是 PZ 贴图；`frameDt×60×0.8` 是 60fps 归一化近似；`weatherFogDriftSpeed` 是兼容缩放；强雾截图圆半径 4.00；未做正式 FPS 基准。未提交 Git。
+
+## 2026-11-25 M37-T22 天气雾 PZ fcoord 屏幕空间 UV 与三通道风偏移
+
+用户要求继续下一步并参考原代码。对照 PZ `media/shaders/fog.frag::fogNoise`：`fcoord = vec2(gl_FragCoord.x/(screenInfo.x/zoom), 1-gl_FragCoord.y/(screenInfo.y/zoom))`，`uv = (fcoord*screenInfo.xy + worldOffset.xy) * 0.0008 * 0.25`；R/G/B 分别用 `scalingInfo.xy * 0.00035/0.00070/0.00040` 偏移采样，B 在偏移后 `*3.0`，权重 `0.5/0.25/0.125`。`alphaBorders` 顶/底/最终 A 通道也以 `fcoord*0.00035/0.00085` 采样并叠加 T21 行偏移。本次不复制贴图：`WeatherFog.h` 新增 `WeatherFogUv`、`WeatherFogPzScreenUv`、`WeatherFogPzWorldOffset`、`WeatherFogPzChannelUv`；`fs_fog.sc` 用 `gl_FragCoord`/屏幕/zoom 生成 `fcoord`，`u_fogNear.xy` 改为相机世界偏移，移除 T13/T20 的 3 深度切片，改为 PZ 单次三通道采样；边界 A 通道也改用屏幕 UV。`WorldDemoState` 日志新增 `屏幕UV=PZ`。无新配置/存档/协议字段，T12 回退不变。
+
+测试：`M37-T22*` 1/1（18）、`M37-*` 37/37（457）；Release 全量 **1214/1214（146271）** 干净；Debug M37 定向 **37/37（457）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_screen_uv_t22/strong-high/` 1920 截图，强雾 67 行/241 四边形，日志 `屏幕UV=PZ 噪声=PZ 行偏移=PZ`；截图 RGB 均值约 `131.18/135.37/131.23`（T21 约 `130.12/134.39/130.05`）。日志 `build/m37_t22_targeted.log`、`build/m37_t22_m37_release.log`、`build/m37_t22_m37_debug.log`、`build/m37_t22_release_full.log`、`build/m37_t22_python.log`，构建 `build/m37_t22_build_release.log`、`build/m37_t22_build_debug.log`，着色器 `build/m37_t22_shader_build.log`。限制：程序化 fractal 通道不是 PZ 贴图；`worldOffset` 在非 1.0x 缩放仍近似；PZ `scalingX/Y` 逐帧累积由 T23 接入；强雾截图圆半径 4.00；未做正式 FPS 基准。未提交 Git。
+
+## 2026-11-24 M37-T21 天气雾 PZ 逐行边界偏移与 A 通道噪声
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.renderFogSegment`：以 `var0 = startX + startY` 取 `offsets[var0 % offsets.length]`，`FogShader.setCameraInfo(..., var4)` 把该值传给 `fog.frag` 的 `cameraInfo.w`；`alphaBorders` 把 `cameraInfo.w` 加到边界噪声 UV，采样 A 通道 `n` 与 `uv+0.5` 的 `n2` 分别扰动顶/底高度，最终收边再采样 A 通道。本次不复制贴图：`WeatherFog.h` 新增 `WeatherFogPzRowOffset`（PZ 30 项表，按 `row % 30`，负行归一）与 `WeatherFogPzBorderHeight`；每行 `WeatherFogVertex.rowOffset` 通过雾专用 24 字节顶点布局 `a_texcoord2` 传入 `fs_fog`，顶/底/最终边界噪声叠加逐行偏移，`WorldDemoState` 日志新增 `行偏移=PZ`。雾专用布局放在 `DrawWeatherFogSegments` 内函数静态，避免给 `SpriteBatch` 增加成员改变类布局；首次实现曾因此与未重编译的 `GameApp` 对象 ABI 不匹配，Release 在 renderer 初始化后 `memcpy` 崩溃，改为函数静态后恢复。无新配置/存档/协议字段，T12 回退不变。
+
+测试：`M37-T21*` 1/1（10）、`M37-*` 36/36（439）；Release 全量 **1213/1213（146253）** 干净；Debug M37 定向 **36/36（439）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_row_offset_t21/strong-high/` 1920 截图，强雾 67 行/241 四边形，日志 `噪声=PZ 行偏移=PZ 边=0.38/0.24 圆=0.00/4.00`；截图 RGB 均值约 `130.12/134.39/130.05`（T20 约 `130.49/135.06/130.80`）。日志 `build/m37_t21_targeted2.log`、`build/m37_t21_m37_release2.log`、`build/m37_t21_m37_debug2.log`、`build/m37_t21_release_full.log`、`build/m37_t21_python.log`，构建 `build/m37_t21_build_release3.log`、`build/m37_t21_build_debug2.log`，着色器 `build/m37_t21_shader_build3.log`。限制：A 通道仍是程序化 hash；UV 仍为世界坐标而非 PZ 屏幕 `fcoord`；强雾截图圆半径 4.00；未做正式 FPS 基准。未提交 Git。
+
+## 2026-11-24 M37-T20 天气雾 PZ 2D 三通道噪声与 alpha 曲线
+
+用户要求继续下一步并参考原代码。对照 PZ `media/shaders/fog.frag`：`fogNoise` 对 `fog_noise.png` 的 R/G/B 按 `0.5/0.25/0.125` 加权，`ampTot=0.875`，B 通道在 `uv*3.0` 采样，返回 `0.5+0.5*(value/ampTot)`；主函数用 `max(0,(n-0.5)/0.5)` 生成 alpha，颜色为 `n*colorInfo.rgb`。`ImprovedFog.update` 加载 1024×1024 RGBA 贴图；`alphaBorders` 还使用 A 通道扰动和收边。本次不复制 PZ 资源，改为程序化 2D 三通道噪声：`WeatherFog.h` 新增 `WeatherFogPzNoiseCombine`/`WeatherFogPzAlphaCurve`，`fs_fog.sc` 把旧 3D fBm 改为 R/G 同频、B 3× 频率的 2D value-noise，保留 3 层深度切片，顶/底/边界仍用 2D hash；雾色改为 `v_color0.rgb*n`，alpha 改为 `(n-0.5)/0.5`；`WorldDemoState` 逐行日志新增 `噪声=PZ`。无新配置/存档/协议字段，T12 回退不变。限制：程序化通道不是真实 PZ 贴图，未按 PZ `cameraInfo.w` 做逐行偏移；默认雾仍较克制，强雾证据使用圆半径 4.00；未做正式 FPS 基准。未提交 Git。
+
+测试：`M37-T20*` 1/1（7）、`M37-*` 35/35（429）；Release 全量 **1212/1212（146244）** 干净；Debug M37 定向 **35/35（429）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_pz_noise_t20/high/`、`.../low/`、`.../strong-high/` 1920 截图；默认高/低分别 67 行/234 四边形、34 行/116 四边形，强雾 67 行/241 四边形；日志含 `噪声=PZ 边=0.38/0.24`。日志 `build/m37_t20_targeted.log`、`build/m37_t20_m37_release.log`、`build/m37_t20_m37_debug.log`、`build/m37_t20_release_full.log`、`build/m37_t20_python.log`。
+
+## 2026-11-24 M37-T19 天气雾 PZ 载具 alpha 圆
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.startRender`：先判断 `var2.getVehicle() != null`，命中时设 `alphaCircleAlpha=0`、`alphaCircleRad = highQuality ? 2.0 : 2.6`，该分支先于室内分支；普通室外高质量为 `0.10/2.50`、低质量 `0.16/3.00`，只有雷暴/热带风暴才把室外半径再乘 `0.6`。`WeatherFogQuality.h` 的 `WeatherFogCircleProfileFor`/`WeatherFogQualityProfileFor` 增加 `inVehicle` 参数，按 PZ 分支顺序实现载具优先、固定 `0/2.0`（高）或 `0/2.6`（低），并覆盖室内档；`WorldDemoState` 用 `m_driving || m_riding` 识别驾驶位和乘客，逐行日志新增 `载具/圆`。T12 回退不使用 `WeatherFogShape`，行为不变；无新配置/存档/协议字段。限制：项目暂无独立雷暴/热带风暴天气，`0.6` 倍仍未接入；未做正式 FPS 基准。未提交 Git。
+
+测试：`M37-T19*` 1/1（18）、`M37-*` 34/34（422）；Release 全量 **1211/1211（146237）** 干净；Debug M37 定向 **34/34（422）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_vehicle_t19/high/`、`.../low/`；1920 高质量进入载具前 `载具=off 圆=0.10/2.50`，进入后 `载具=on 圆=0.00/2.00`（67 行/231 个雾四边形）；低质量进入前 `载具=off 圆=0.16/3.00`，进入后 `载具=on 圆=0.00/2.60`（33 行/116 个雾四边形）。日志 `build/m37_t19_targeted2.log`、`build/m37_t19_m37_final.log`、`build/m37_t19_debug_m37.log`、`build/m37_t19_release_full.log`、`build/m37_t19_python.log`。
+
+## 2026-11-24 M37-T18 天气雾 PZ 低画质档位
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.update`：高质量档 `renderEveryXRow=1`、`topAlphaHeight=0.38`、`bottomAlphaHeight=0.24`、`secondLayerAlpha=0.5`；非高质量档 `renderEveryXRow=2`、顶/底均 0.32、`secondLayerAlpha=1.0`。`fog.frag` 虽然收到 `textureInfo.y=octaves`，但片元没有读取它，因此本次不增加 shader octave 分支。`WeatherFogQuality.h` 新增 `WeatherFogQualityProfile`/`WeatherFogQualityProfileFor`，把 alpha 圆、上下边界、第二层 alpha 与行步统一起来；`WorldDemoState` 用 profile 设置 `WeatherFogShape`、`params.secondLayerScale`，行过滤改为 `row % rowStep == 0`（对齐 PZ `renderFogSegment` 的 `var0 % renderEveryXRow`），低档固定 PZ 常量；无新配置/存档/协议字段。限制：低档仅按 PZ 常量覆盖上下边界，`weatherFogBorderTop/Bottom` 配置只在高质量档生效；未接车辆/雷暴半径、PZ 噪声贴图和正式 FPS 基准。未提交 Git。
+
+测试：`M37-T18*` 1/1（29）、`M37-*` 33/33（404）；Release 全量 **1210/1210（146219）** 干净；Debug M37 定向 **33/33（404）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_quality_t18/high/`、`.../low/`；同一 1920 场景高质量 67 行/234 四边形、低质量 34 行/116 四边形，日志分别 `行步=1 边=0.38/0.24 层alpha=0.50` 与 `行步=2 边=0.32/0.32 层alpha=1.00`；高/低裁剪均值约 **108.04/106.66**。日志 `build/m37_t18_m37.log`、`build/m37_t18_debug_m37.log`、`build/m37_t18_release_full.log`。
+
+## 2026-11-24 M37-T17 天气雾 PZ 32px 行段侧边
+
+用户要求继续下一步并参考原代码。对照 PZ `media/shaders/fog.frag` 的 `alphaBorders`：`sidesWidth = (32.0 * textureInfo.w) / screenInfo.x` 再除以 `recDim.x`，即每个行段左右各 `32*TileScale` 屏幕像素；`Core.TileScale=2` 时为 64px，且必须随行段实际宽度在段内归一化空间变化。T15 的 `weatherFogBorderSide=0.06` 只对特定段宽近似，本次改为 `WeatherFogShape.borderSidePixels`/`WeatherFogBorderSideLocal`，`fs_fog.sc` 用 `abs(dFdx(v_texcoord0.x))` 恢复当前四边形每段实际屏幕宽度并计算侧边；顶/底/侧边同时从 smoothstep 改为 PZ 线性渐变。只改片元边界，不增加顶点、行段、四边形或绘制批次；T12 回退不变。新增 `render.weatherFogBorderSidePixels=64`（0–256），日志 `边=0.38/0.24/64px`；无存档/协议字段。限制：仍是屏幕空间 value-noise，不复制 PZ 噪声贴图，未接车辆/雷暴半径，未做正式 FPS 基准；用户实机观感待确认。未提交 Git。
+
+测试：`M37-T17*` 1/1（11）、`M37-*` 32/32（375）；Release 全量 **1209/1209（146190）** 干净；Debug M37 定向 **32/32（375）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_border_pixels/side64/m37-weather-fog-border-side64-1920.png`、`.../side0/m37-weather-fog-border-side0-1920.png`；1920 均 66 行/234 个雾四边形，配置日志 `边=0.38/0.24/64px` 与 `0px`，高/低裁剪均值约 **121.13/121.47**；日志 `build/m37_t17_m37_final.log`、`build/m37_t17_debug_m37_final2.log`、`build/m37_t17_release_full_final.log`。
+
+## 2026-11-24 M37-T16 天气雾 PZ highQuality 档位
+
+用户要求继续下一步。对照 PZ `PerformanceSettings.FogQuality` 与 `ImprovedFog.highQuality = FogQuality == 0`：高质量室外 `alphaCircleAlpha=0.10/rad=2.50`、室内 `0/1.25`；非高质量 `0.16/3.00`、室内 `0/1.50`；FogQuality 2 在 PZ 直接关闭雾层。本次不新增 FogQuality 枚举，新增 `render/WeatherFogQuality.h` 的 `WeatherFogCircleProfileFor`，由 `WorldDemoState` 按 `render.weatherFogHighQuality` 选择 alpha 圆档位；高质量保留 T15 配置，低质量按 PZ 非高质量取 `max(配置 alpha,0.16)`/`max(配置半径,3.0)`，室内半径上限 1.50。低档只改 alpha 圆，不减少行扫描/雾四边形/绘制批次；`weatherFog=false` 继续表示关闭。无存档/协议字段。
+
+测试：`M37-T16*` 1/1（12）、`M37-*` 31/31（364）；Release 全量 **1208/1208（146179）** 干净；Debug M37 定向 **31/31（364）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_quality/high/m37-weather-fog-quality-high-1920.png`、`.../low/m37-weather-fog-quality-low-1920.png`；配置行显示 `画质=high/low`，1920 高/低裁剪均值约 **121.29**/**122.39**。限制：未接 FogQuality 2、车辆/雷暴半径；低档不降低行/深度采样，未做正式 FPS 基准。未提交 Git。
+
+## 2026-11-24 M37-T15 天气雾 alphaCircle/alphaBorders（PZ ImprovedFog 对齐）
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.startRender` 与 `media/shaders/fog.frag`：室外高质量雾层使用 `alphaCircleAlpha=0.10`、`alphaCircleRad=2.50`，室内改为 `0/1.25`；`alphaCircle` 以屏幕中心距离乘半径做 `smoothstep(0.01,0.99)`，再返回 `floor + (1-floor)*base`；`alphaBorders` 默认顶 0.38、底 0.24、侧边约 32px，并用噪声扰动顶/底边后平方收边。本次不复制 PZ shader/贴图：`WeatherFog.h` 新增 `WeatherFogShape`、`WeatherFogSmoothStep`、`WeatherFogAlphaCircle`、`WeatherFogBorderAlpha`；`SpriteBatch` 新增 `u_fogShape`，`u_fogNear.z/w` 改为 alpha 圆地板/半径；`fs_fog.sc` 按屏幕中心做 PZ alpha 圆，逐行四边形做顶/底/侧不对称软边，以世界坐标 value-noise 扰动顶/底边并平方收边。`WorldDemoState` 在室内把 alpha 地板降为 0、半径上限 1.25。新增 `weatherFogCircleAlpha=0.10`、`weatherFogCircleRadius=2.50`、`weatherFogBorderTop=0.38`、`weatherFogBorderBottom=0.24`、`weatherFogBorderSide=0.06`；T12 回退仍用旧 `ClearRadius/Feather`，不改天气模拟/存档/ZLR1/PlayerState。
+
+测试：`M37-T15*` 1/1（21）、`M37-*` 30/30（352）；Release 全量 **1207/1207（146167）** 干净（首轮 3 个既有网络时序 flake，隔离复跑通过）；Debug M37 定向 **30/30（352）**；Python **127/127**。视觉/日志：`build/m37_weather_fog_alpha_borders/m37-weather-fog-alpha-borders-1280.png`，配置行 `天气雾配置：... 圆=0.10/2.50 边=0.38/0.24/0.06 ...`，逐行日志仍为 `室外行数=45 雾四边形=163 ... 雾色=(0.89,0.92,0.94) 风角=-0.21 风强=0.90`；整体裁剪均值约 **99.33**（T14 约 **100.64**）。限制：侧边宽度用归一化常数近似 PZ 32px，未接车辆/雷暴半径和真实深度缓冲；T12 回退不读取新 shader 形状。未提交 Git。
+
+## 2026-11-24 M37-T14 天气雾雾色与风场（PZ ImprovedFog 对齐）
+
+用户要求继续下一步并参考原代码。对照 PZ `ImprovedFog.update`：它从 `ClimateManager.getColorNewFog().getExterior()` 取雾色，用 `getWindAngleRadians()/getWindIntensity()` 累积 `scalingX/scalingY`，角度先做 `-3π/4` 与 `π-angle` 映射；`fog.frag` 把雾色写入 RGB。本次没有复制 shader/贴图/常量，而是把等价语义接到本项目确定性 `WeatherState`：新增 `fogColorR/G/B`、`windAngleRadians`、`windIntensity`，晴/雨/雾/寒潮的 `WeatherProfile` 给出颜色/风场，块边界用最短角插值；`WeatherFogWindForAngle` 复现 PZ 风角映射；`SpriteBatch` 新增 `u_fogWind`，`fs_fog` 的 flow 由天气风场驱动，`weatherFogDriftSpeed` 仍作为用户上限。逐像素与 T12 路径共用天气雾色，T12 保持旧漂移近似。无新增配置、存档或协议字段。
+
+测试：`M37-T14*` 1/1（16）、`M37-*` 29/29（331）；Release 全量 **1206/1206（146146）**；Debug M37 定向 **29/29（331）**，Debug 全量 **1201/1206（146097/146102）** 的 5 个失败均为既有网络时序超时（X-F1/M22-F1/M23-F2a-T6/T7/M32-T24）；Python **127/127**。视觉/日志：`build/m37_weather_fog_climate_full/m37-weather-fog-climate-full-1280.png`，满强度日志 `逐行天气雾：室外行数=45 雾四边形=163 ... 雾色=(0.89,0.92,0.94) 风角=-0.21 风强=0.90`；默认过渡截图 `build/m37_weather_fog_climate/`。限制：不是完整 `ClimateManager` 风场/阵风累积；T12 回退不读取风场；雾强平滑仍由现有天气过渡承担。未提交 Git。
+
+## 2026-11-24 M37-T13 逐行室外分段与逐像素体积雾
+
+用户要求继续补 PZ 的逐行室外分段/逐像素体积雾。对照 `ImprovedFog.startRender/renderRowsBehind/renderFogSegment`：PZ 按 `x+y` 行扫描，以 `isExteriorCache`/房间状态把连续室外格合并为段，再由 `FogShader` 做噪声、边界与近身 alpha。本次不复制 PZ shader/贴图：`WeatherFog.h` 新增 `WeatherFogRowSpan/WeatherFogRowScreenRect` 与 `WeatherFogBuildRowSpans/WeatherFogMakeRowRect`；`DrawWeatherFogPerPixel` 用相机可见包围盒推导行范围和 `gx`，按 `RoomIdAt(...) < 0` 合并室外段，室内段不生成四边形。新增 `vs_fog.sc/fs_fog.sc` 及生成头，`SpriteBatch` 持有独立 fog program/uniforms，`DrawWeatherFogSegments` 先 flush 地面/光照队列再提交；片元用世界坐标 3 深度切片/3 octave 确定性 value noise 做逐像素体积近似，叠加行段侧边/纵向软边、近身清雾和漂移。配置新增 `weatherFogPerPixel=true/weatherFogRowStep=1/weatherFogRowAlpha=0.20/weatherFogRowHeight=64`，关闭或 shader 不可用时回退 T12；绘制仍在 FOV 与 stage 1 墙/实体之前。房屋 `house_6` 内部采样在雾开关/强雾下保持一致，室外亮度上升，验证室内段留空。
+
+测试：`M37-T13*` 1/1（21），`M37-*` 28/28（315）；Release 全量 **1205/1205（146130）**、Debug 全量 **1205/1205（146129）**、Python **127/127**。视觉：`build/m37_weather_fog_rows/` 默认/关闭/强雾/house_6 对比；日志 `逐行天气雾：室外行数=45 雾四边形=120`。限制：屏幕空间 2.5D 近似，不是带深度缓冲的真实体积光线步进；雾色/完整风场未接 `ClimateManager`；`rowStep`/`rowHeight` 可继续做 1920 性能校准。未提交 Git。
+
+## 2026-11-23 M37-T12 高保真天气雾：噪声雾团与近身清雾
+
+按用户选择继续提升天气雾。对照 PZ `ImprovedFog` 的噪声矩形、顶/底 alpha 高度和近身 alpha 圆，本次不复制 shader/贴图，改为程序化纹理与屏幕空间雾团：`SpriteBatch` 启动时生成 128×128 RGBA 多八度 value noise + 径向软边纹理，新增 `WeatherFogTexture()` 与四角颜色 `DrawQuadGradient()`；`WeatherFog.h` 增加确定性雾团 hash/位置/尺寸/漂移/近身衰减/两层 alpha。`DrawWeatherFog` 保留两层低频底雾，并在每层叠加 24 个雾团，四角分别按屏幕顶/底和玩家中心距离渐变；玩家周围形成柔和清雾，第二层 alpha 0.5，室内仍按 `weatherFogIndoorScale` 衰减，纹理不可用时回退 `SoftParticleTexture`。新增 `weatherFogPuffs=24`、`weatherFogClearRadius=0.10`、`weatherFogClearFeather=0.18`；不改天气模拟、存档、ZLR1/PlayerState。
+
+测试：`M37-T12*` 1/1（21 assertions），`M37-*` 27/27（294）；Release 全量 **1204/1204（146109）**；Debug 全量首轮命中既有 `M23-F2b-T6` 动物剥取时序 flake，隔离 3/3 通过后复跑 **1204/1204（146108）**；Python **127/127**。视觉：`build/m37_weather_fog/m37-weather-fog-1280.png`（仅天气雾）与 `build/m37_weather_fog_normal/m37-weather-fog-normal-1280.png`（雾 + 光照 + FOV）；旧图保留在 `build/m37_weather_fog_pre_hifi/`。限制：屏幕空间 2D 近似，不是 PZ 逐行室外分段/逐像素体积雾；雾色/风仍未读取完整 `ClimateManager`；近身清雾是屏幕中心椭圆，不是场景对象 alpha 圆。未提交 Git。
+
+## 2026-11-23 M37-T11 PZ ImprovedFog 风格天气雾
+
+继续补 T10 未实现的天气雾。对照 PZ v41.78.16 `zombie.iso.weather.fog.ImprovedFog`：`update` 从 `ClimateManager.getFogIntensity` 取目标并平滑为 `baseAlpha`，读取风/雾色；`startRender` 设置顶/底 alpha 高度、近身 alpha 圆，并在玩家位于房间 z>0 时跳过；`renderRowsBehind/renderFogSegment` 按 `x+y` 行收集室外段，在 tile 行之间插入噪声贴图，高质量逐行、低质量隔行，第二层 alpha 0.5。本次只复现可见行为，不复制 shader、贴图或常量。
+
+新增 `render/WeatherFog.h` 与 `WorldDemoState::DrawWeatherFog`：直接复用既有 `WeatherState.fogDensity`（雾 0.85、雨 0.12、寒潮 0.06、晴 0），两层面片各 10 条软雾带；`WeatherFogRowWeight` 做顶/底渐隐，确定性噪声逐行变化，`WeatherFogDrift` 驱动缓慢漂移；玩家在室内时乘以室内衰减。雾带画在光照/车灯之后、逐格 FOV 与墙/实体之前，保持 T10 层级。配置 `render.weatherFog/weatherFogAlpha/weatherFogIndoorScale/weatherFogBands/weatherFogDriftSpeed`；不改天气模拟、存档、ZLR1/PlayerState，`weatherFog=false` 直接回退。
+
+测试：`M37-T11*` 3/3（26）、`M37-*` 26/26（273）；Release 全量 **1203/1203（146088 assertions）**、Debug 全量 **1203/1203（146087 assertions）** 干净，Python **127/127**。平滑 FOV 后补充 `M37-T10*` 3/3（21）、`M37-T11*` 3/3（26）与 `build/m37_fov_smooth/m37-fov-smooth-1280.png`；强制雾天同场景开关对照 `build/m37_weather_fog_normal/m37-weather-fog-normal-1280.png`、`build/m37_weather_fog/m37-weather-fog-off-1280.png`，平均亮度约 99.5→110.2，FOV 未见区域仍为黑。限制：2D 软雾带不是 PZ 噪声 shader/逐行室外分段/近身 alpha 圆/真正体积雾，室内只按玩家房间统一衰减；用户实机确认待做。
+
+## 2026-11-23 M37-T10 视野雾、光照层级与逐格明暗
+
+用户反馈“光的层级不对、视野迷雾好像还没有”。对照 PZ v41.78.16：`IsoCell.performRenderTiles` 按地面/tile 层绘制，`IsoGridSquare.renderFloor/renderMinusFloor` 用每格 `lightInfo`/`darkMulti`，`DoWallLightingN/W` 处理墙面；`IsoGridSquare.CalcVisibility`/`LightingJNI` 维护 `bSeen/bCanSee/bCouldSee`，未见为黑、见过当前不可见约 `ambient*0.5`、视野锥外约 25% 暗，近身有强制可见格。原实现把所有世界精灵画完后铺一层暗度/光斑，导致光覆盖墙顶且没有逐格视野记忆。
+
+实现：新增 `render/FogOfWar.h`（`FogCellKey/FogConeContains/FogShadeFor/FogRayVisible`）与 `WorldDemoState::UpdateFogOfWar/DrawFogOfWar/ApplyFogTint`；World 顺序改为地面 stage 0 → 环境暗度/窗光/车灯 → 逐格雾 → stage 1 墙/家具/实体按雾/环境/逐格光强着色。360° 墙窗 DDA 视线确定记忆，当前 `Facing` 锥 + 近身 2 格为当前可见；夜间前向阈值按 PZ 收窄；窗格沿用 T7/T8，门开透光。逐格 `shade` 更新后做 5×5 加权平滑，绘制时对四角做双线性采样并写逐顶点 alpha，避免黑色雾边呈现离散格块。新增 `render.fogOfWar=true`、`render.fogConeDot=0.20`；FOV 不改碰撞/感知/存档/ZLR1/PlayerState，`fogOfWar=false` 回退。
+
+测试：`M37-T10*` 3/3（21）、`M37-*` 23/23（247）；Release 全量 **1200/1200（146076 assertions）** 干净（首轮曾命中既有 M30-T6 闪避 flake，隔离三次通过后全量复跑干净）。视觉：`build/m37_window_light/m37-window-light-patch-1280.png`、`build/m37_window_occlusion/m37-window-occlusion-1280.png`、`build/m37_fov_smooth/m37-fov-smooth-1280.png`（平滑 FOV 边缘）。限制：会话内记忆、不写存档、格级采样经平滑但非逐像素、未实现天气 `ImprovedFog`；用户实机确认仍待做。
+
+## 2026-11-23 M37-T9 窗台/窗帘厚度与独立窗光斑
+
+参考 PZ `IsoWindow.HasCurtains/TestVision`、`IsoCurtain.TestVision` 与 `IsoRoomLight.addInfluence` 的窗面/窗帘/室内扩散语义，新增 `WindowLightTransmission/HalfAngle/StartOffset`：窗台厚度收窄窗光、把起点推向室内并轻微衰减，窗帘厚度统一衰减穿窗光。`CollectWindowLightAnchors` 按窗向和两侧 `RoomId` 找到有房间的窗面，白天每扇窗独立生成宽角软光斑，夜晚不生成；手电/火光/泛光灯/车灯复用有效窗透。`M37-T9*` 1/1（16）、`M37-*` 20/20（226）；Release 全量 1197/1197（146054）干净、Debug 定向 20/20（226）、Python 127/127；默认/厚窗台窗帘截图 `build/m37_window_light/`、`build/m37_window_light_thick/`。
+
+## 2026-11-23 M37-T8 窗户方向遮挡
+
+参考 PZ `IsoGridSquare.isWindowTo` / `WindowN` / `WindowW` 与 `IsoWindow.north`，把窗格从“整格透光”细化为方向性透光：`wall.window_h` 只允许跨南北边、`wall.window_v` 只允许跨东西边，横向擦过窗格在入射边截断；起点在窗格内按光线主轴判断。未知朝向的窗仍走通用透光，门与 `lightOcclusion=false` 回退不变。新增 `M37-T8*` 1/1（16），`M37-*` 19/19（210）；Release 全量 1196/1196（146038）干净、Debug 定向 19/19（210）通过；`build/m37_window_occlusion/` 正面穿窗烟测重跑通过。
+
+## 2026-11-23 M37-T7 墙窗透光与锥形手电
+
+**遮挡**：新增 `render/LightOcclusion.h` 格 DDA 可见性：墙格在进入边截断，窗格按 `render.lightWindowTransmission` 衰减后继续，越界按墙；`game/LightOcclusionQuery.h` 从 Wall 层与 manifest `window` 生成局部遮挡图，开门按 `blocksMovement=false` 自然透光。只读世界，不改碰撞/存档/ZLR1/PlayerState。
+
+**绘制**：`SpriteBatch::DrawTriangleFan` 批量提交可见性扇区；`DrawLightingOverlay` 对火源/泛光灯/车灯/手持光源生成 360° 多边形，手电改为 55° 前向锥 + 近身小光，车灯线条逐射线截断并乘窗透。配置 `lightOcclusion/lightWindowTransmission/lightRayCount/flashlightConeDegrees`，`lightOcclusion=false` 回退无遮挡圆/锥。
+
+**验证**：`M37-T7*` 4/4（50）、`M37-*` 18/18（194），Release 全量 1195/1195（146022）干净；500 目标巡航开手电候选/绘制 2/2、更新 P95 0.001ms、绘制 P95 0.075–0.098ms/max 0.410ms（`build/m37_t7_perf_light/out.log`）；Debug 定向 18/18（194）通过，全量首轮命中既有 M13-T5/X-F1/M22-F1/M23-F2a-T6/M31-T9 flake。证据：`build/m37_light_occlusion/m37-cone-spawn-1280.png`、`build/m37_window_occlusion/m37-window-occlusion-1280.png`（关闭对照 `build/m37_window_occlusion_off/`）、`build/m37_fire_occlusion/m37-fire-radial-1280.png`。
+
+**限制**：格级非逐像素；窗格整格透光，未区分朝向/开合；光层仍在世界精灵后绘制，墙顶/墙面可能被前景光扇叠亮；用户实机确认仍待做，未提交。
+
+## 2026-11-22 M37 代码复核：光源耗电与设置改键
+
+**复核发现**：`UpdateHandheldLight` 原先在 `UpdateLighting` 内且受 `m_lighting` 门控，`render.lighting=false` 时单机手电/提灯电量会停止扣除，违背“只关视觉、不关玩法”的约定。已把耗电调用移到 `WorldDemoState::OnFrame` 的单机玩法更新，`UpdateLighting` 只保留暗度平滑；暂停仍不耗电，联机仍由服务器 `TickServerHeldLights` 权威。
+
+**设置页**：`HandheldLight` 原先只有配置/运行时绑定，设置页没有入口。新增 `HandheldLight/手电 / 提灯/bind-HandheldLight/U` 到 `kMenuBindingDefs`，native 与 core_ui `menu.rml` 均补齐 15 行；core_ui 同时补回遗漏的 HeavyAttack/Block/Dodge/Stealth 行，Lua/Python 按键循环无需改动。
+
+**测试**：`M37-T3*` **6/6（78）**（新增 U 默认绑定/设置页元素 1 例 5 assertions）；`M9-T6` 设置页 15 项与不重叠 **1/1（96）**；`M37-*` **14/14（144）**。最终 Release 全量 **1191/1191（145972）**、Debug 全量 **1191/1191（145959）**，复跑干净；Python 未改，沿用 127/127。日志 `build/m37_settings_release_full2.log`、`build/m37_settings_debug_full2.log`；首次全量若命中既有网络时序 flake，隔离通过后复跑。
+
+**设置页布局**：15 项后 1280×720 下状态文字压住左侧“闪避”行；native/core_ui `.menu-settings` 590→624、`margin-top` -295→-330，测试新增 7 assertions 检查状态底边在“应用”上方。截图 `build/m37_review_verify/m37-settings-15-bindings-1280.png`、`m37-settings-15-bindings-coreui-1280.png`；13 张 T6 汇总 `build/m37_t6_shots/m37-t6-contact-sheet.png`。
+
+**运行时复核**：对照 PZ `InventoryItem.canEmitLight()`/`isEmittingLight()` 与 `IsoPlayer.updateTorchStrength()`，耗电绑定已激活光源而非渲染层。用临时 Lua mod 在 `render.lighting=false` + `lightingGlows=false` 下真实自动装备手电并按 `U`：电量 **0.9942→0.9630**（15s→30s），HUD `手电筒 · 开 · 7:39 · 96%`；截图 `build/m37_review_verify/m37-lighting-off-battery-1280.png`、日志 `build/m37_review_verify/out.log`。
+
+**限制**：未做窗口内改键实拍；用户实机 M37 观感/感知差异仍待确认；未提交。
+
+## 2026-11-22 M37-T6 光照截图、真实光源组合与验收收口
+
+**范围**：用一次性 `world.m37T6Scene` 夹具构造真实光源组合并完成 1280/1920 截图；夹具只调用现有 `IgniteAt`、`SpawnGenerator`、`SpawnFloodlight`、`SpawnLocalVehicle` 和主手装备数据，不新增渲染/协议/存档字段。截图后夹具代码、成员与 CLI 读取已移除，生产代码回到 T5 状态。
+
+**截图**：`build/m37_t6_shots/` 下 1280×720 10 张（白天、午夜室外、午夜室内、黄昏、篝火、泛光灯、车灯、手电、手电耗尽、基地三光源）与 1920×1080 3 张（午夜村庄、午夜室内、基地三光源）。全屏均值：白天 **79.86**、午夜 **37.84**、室内 **26.94**、黄昏 **47.19**、火光 **39.00**、泛光灯 **41.85**、车灯 **40.37**、手电 **38.79**、耗尽 **37.75**、基地 **44.55**；1920 午夜 **37.72**、室内 **25.34**、基地 **40.53**。
+
+**光源链路**：无光/耗尽场景候选 0；单火光/泛光灯/车灯各 **1/1**，手电 **3/3**，基地三光源 **3/3**，1920 基地 **3/3**；证明 T2 的真实局部光斑链路生效。光照更新 P95 **0.002–0.009ms**，绘制 P95 **0.088–0.238ms**；最大 3.28ms 仅冷启动/首帧。为避免电力半径叠层遮挡光斑，夹具期间不画该叠层，正式游戏保留。
+
+**测试/回归**：T5 收口后删除夹具代码并重建 Release/Debug；`M37-*` **13/13（139 assertions）**、Release 全量 **1190/1190（145958 assertions）**；Debug clean 轮/T5 记录不变；Python **127/127**。T6 无新增生产代码、协议/存档/ZLR1/PlayerState。
+
+**限制/下一步**：截图使用临时夹具，车灯/泛光灯/发电机为构造状态，手电直接装备并设置电量，非自然拾取路线；用户实机观感、同距离下无光/手电/篝火/泛光灯的僵尸发现速度差异、双客户端真实光源同屏仍待确认。M36 人工验收仍挂起；M37 未提交。
+
+## 2026-11-22 M37-T5 光照性能、预算与双客户端夜间回退
+
+**范围**：收口 M37-T5。`render/Lighting.h` 增加候选/绘制预算与 600 帧耗时窗口；`DrawLightingOverlay` 改为收集视口内光源、按屏幕距离最近优先再按预算绘制，火/泛光灯/车灯与本地/远端手持光源共用队列；新增 `render.lightingGlows=false` 低配回退，只保留环境暗度；`render.lightingDebug=true` 每 5s 输出更新/绘制 P50/P95/max 与候选/绘制/预算，并在巡航 perf 行增加 live+virtual 人口。未新增协议、存档、ZLR1、PlayerState 或复制字段。
+
+**性能/回退**：Release 1280 村庄夜间自动巡航，500 目标经区域密度系数后 live+virtual **689**（更重上界），17 个 5s 采样 FPS 中位 **60**（含一次 36 的卡顿窗口），drawcall 98–101、四边形 1870–3160；光照更新 P95 **0.006ms**、绘制 P95 最差窗口 **0.158ms**，总光照 <0.2ms；`LightPerceptionSystem` 约 0.01–0.02ms。同配置约 500 人口（360 目标，484）开关光照 FPS 中位均 **60**；`lighting=false` 更新 P95 0.002ms、绘制 0.001ms。夜间 1280 三态均值 `glows_on=43.93`、`glows_off=44.21`、`lighting_off=77.68`。
+
+**联机/验证**：Release 专用服务器 + Alice/Bob 1280 夜间同屏，时间 23:07/23:08，服务器 **2 会话、快照 2380/失败 0**，三份 stderr 空；两客户端均开启光照且各 67 个实体副本，截图 `build/m37_t5_dual/night_a_1280.png`、`night_b_1280.png`。`M37-T5*` **2/2（23 assertions）**，`M37-*` **13/13（139）**、`M36*` **20/20（182）**；Release 全量 **1190/1190（145958 assertions）**、Python **127/127**；Debug 有 clean 轮 **1190/1190（145944）**，后续复跑偶发既有 X-F1/M22-F1/M23-F2a/M26-V2 网络时序 flake，均隔离通过（M26-V2 Debug 等待 5s→10s）。
+
+**限制/下一步**：巡航路线没有点燃篝火/通电泛光灯/开启车灯，运行时候选 0；真实局部光斑、手电耗尽、夜晚室内与 1920 抽检留 T6。下一步 M37-T6 交验。
+
+## 2026-11-22 M37-T4 黑暗感知、光源暴露与潜行叠乘
+
+**范围**：参考 PZ `IsoZombie.spotted`/`IsoGridSquare.lightInfo` 的判定思路（目标亮度、环境亮度、手持光源和潜行共同影响发现），实现本项目自己的 `game/LightPerception.h`。`WorldSimulation` 在感知前运行 `LightPerceptionSystem`，按玩家位置采样同层火源、通电泛光灯、开启车灯和手持手电/提灯，取最大暴露；夜间/室内基础视距倍率乘以光源暴露回升，再由 `PerceptionSystem` 与天气、潜行倍率相乘。近距全向感知、AI 状态机与网络协议不变。
+
+**数据/配置**：`LightExposure` 是纯运行时组件，不存档、不进 ZLR1；服务器用自己的权威装备和世界实体计算。新增 `perception.outdoorNightSightScale=0.60`、`indoorNightSightScale=0.52`、`lightExposureBonus=0.55`、`handheldExposure=0.90`、`fireExposure=0.85`、`floodlightExposure=0.70`、`vehicleExposure=0.60`、`vehicleLightRadius=5.0`。`render.lighting=false` 只关闭视觉，不关闭玩法黑暗。
+
+**验证**：`M37-T4*` 3/3（21 assertions），覆盖夜间黑暗、强光回升、潜行×光源叠乘、近距全向、距离衰减与非法配置回退；`M13 ServerHost` 集成覆盖夜间快照、泛光灯/火焰/手持光源。Release 全量 **1188/1188（145935 assertions）**、Debug 全量 **1188/1188（145921 assertions）**、Python **127/127**。
+
+**限制/下一步**：目标侧局部光近似 PZ 双侧亮度对比，不做逐光源遮挡/窗口透光/多光源求和，暂无暴露 HUD；真实夜间追逐手感待 T6。下一步 M37-T5 性能、回退与双客户端夜间冒烟。
+
+## 2026-11-22 M37-T1–T3 光照、局部光源与手持光源
+
+**范围**：M37 先做三层最小闭环。T1 新增 `render/Lighting.h`，用 05–07 天亮、17–20 入夜的平滑曲线驱动全屏暗度，按玩家房间区分室内外并 6/s 平滑；配置 `render.lighting` 与 4 个暗度/预算键，关闭时直接回退 M36。T2 在暗度层上用 `SoftParticleTexture` 绘制火源、通电泛光灯、车灯和手持光源的软光斑，候选 32、实际 ≤24，随暗度与剩余电量衰减。T3 新增 `type:"light"` 物品 `flashlight/lantern`，`condition` 当电量/燃料、`loadedAmmo` 复用为 0/1 开关；`U` 开关，空手时自动从背包取第一件可用光源装备；HUD `light-status` 与 native/core_ui 双脚本同步。手电/提灯占主手，当前不加副手槽。
+
+**联机/内容**：新增 `ToggleHeldLight=63`，服务器校验并权威扣电；EntityReplication `Equipment` 负载追加 U16 `loadedAmmo`（不新增组件），远端可按复制装备绘制光斑。内容指纹升 **v24**；新增 `craft_flashlight` 配方，房屋工具柜必出手电、村庄储物柜必出提灯；物品 101、配方 32。单机暂停不耗电，服务器每 0.5 秒标脏一次电量。
+
+**验证**：`M37-T1*` 2/2（16）、`M37-T2*` 1/1（6）、`M37-T3*` 5/5（73，含双端自动装备/开关/电量复制）。Release 全量 **1185/1185（145901 assertions）**、Debug 全量 **1185/1185（145887 assertions）**、Python **127/127**。1280 证据 `build/m37_shots/m37-night-1280.png`、`m37-day-1280.png`、`m37-night-lighting-off-1280.png`、`m37-glow-validation-1280.png`、`m37-handheld-flashlight-1280.png`（HUD `手电筒 · 开 · 7:55 · 99%` 与前方冷白软光斑；使用临时初始手电验证，临时代码已移除）。
+
+**限制/下一步**：无换电池/加油交互、无副手槽、无墙体遮挡/窗口透光，真实篝火/泛光灯/车灯/提灯组合与 1920 截图待 T6；M36 人工截图与用户实机确认仍挂起。下一步 M37-T4 黑暗感知与光源暴露。
+
 ## 2026-11-21 M36-T7 回归、性能与文档收口
 
 **范围**：完成 M36 室内可见性自动化收尾。启动时输出一行剖切配置摘要；`render.cutawayDebug=true` 时重算日志增加射线数与耗时，超过 16 条射线告警。性能排查发现原候选扫描每次重算都遍历整个可见 DrawItem（约 5k）并给每个格写入稀疏表，室内单次重算约 1.6–2.9ms；改为只扫描玩家 ±4 格、当前房间建筑与遮挡建筑包围盒（外扩 2 格），候选按坐标排序合并，且“无目标且无旧状态”的格不再插入，室内候选降至 97–105，重算 P50/P95 **0.072/0.111ms**，射线 0（预算 ≤16）。无新增配置键、协议、存档或复制字段。

@@ -13,7 +13,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if (MSVC)
-    add_compile_options(/utf-8 /W4 /permissive- /Zc:preprocessor /Zc:__cplusplus /bigobj)
+    add_compile_options(/utf-8 /W4 /permissive- /Zc:preprocessor /Zc:__cplusplus /bigobj /EHsc)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()
 
@@ -146,6 +146,9 @@ set(ZL_CORE_SOURCES
     src/game/ServerList.cpp
     src/game/Weather.cpp
     src/game/VehicleMods.cpp
+    src/game/VerticalLinkRegistry.cpp
+    src/game/VerticalTraversal.cpp
+    src/game/VerticalTraversalSystem.cpp
     src/game/WorldEvent.cpp
     src/game/WorldEventDirector.cpp
     src/game/WorldEventRuntime.cpp
@@ -221,6 +224,7 @@ set(ZL_CORE_SOURCES
     src/world/ChunkManager.cpp
     src/world/GridSquare.cpp
     src/world/MapLoader.cpp
+    src/world/VerticalLink.cpp
     src/world/WorldDefinition.cpp
     src/world/WorldGraph.cpp
     src/world/WorldSelection.cpp
@@ -308,12 +312,17 @@ enable_testing()
 add_executable(ZomboidLikeTests
     tests/test_main.cpp
     tests/test_isomath.cpp
+    tests/test_vertical_world.cpp
     tests/test_maploader.cpp
     tests/test_world_definition.cpp
     tests/test_chunkmanager.cpp
     tests/test_ecs.cpp
     tests/test_spatialindex.cpp
     tests/test_cutaway.cpp
+    tests/test_lighting.cpp
+    tests/test_fog_of_war.cpp
+    tests/test_weather_fog.cpp
+    tests/test_handheld_light.cpp
     tests/test_physics.cpp
     tests/test_player_control.cpp
     tests/test_needs.cpp

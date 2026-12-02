@@ -12,6 +12,7 @@
 #include "game/AssetProvider.h"
 #include "render/CutawayLogic.h"
 #include "render/DrawList.h"
+#include "render/VerticalView.h"
 #include "world/GridSquare.h"
 
 namespace zl::game {
@@ -43,7 +44,8 @@ public:
     // 实体锚点 = 脚下格中心（SpriteDrawRect 的 (px, py, z)），与 IsoMath 约定一致。
     static void FillEntityDrawItem(float px, float py, int z, uint32_t tint, uint64_t stableId,
                                    const render::AtlasFrame& frame, bgfx::TextureHandle texture,
-                                   int subLayer, render::DrawItem* out, int roomId = -1) {
+                                   int subLayer, render::DrawItem* out, int roomId = -1,
+                                   int playerZ = 0, bool verticalCulling = true) {
         render::DrawItem item;
         item.texture = texture;
         item.rect = render::SpriteDrawRect(px, py, z, frame.fx, frame.fy, frame.ox, frame.oy,
@@ -53,13 +55,16 @@ public:
         item.u1 = frame.u1;
         item.v1 = frame.v1;
         item.color = tint;
-        if (z >= 1) {
-            // 楼上同世界规则：整体压到 35% 不透明（M3-T6 临时方案）
+        if (verticalCulling) {
+            item.color = render::ApplyFloorAlpha(tint, z, playerZ);
+        } else if (z >= 1) {
             const uint32_t alpha = (tint >> 24) * 0x59u / 0xFFu;
             item.color = (alpha << 24) | (tint & 0x00FFFFFFu);
         }
-        item.stage = 1;  // 实体永远不进地面批
+        item.stage = 1;
         item.z = z;
+        item.floorRelative = z - playerZ;
+        item.currentFloor = z == playerZ;
         item.diag = static_cast<int>(std::floor(px)) + static_cast<int>(std::floor(py));
         item.gx = static_cast<int>(std::floor(px));
         item.layer = kEntityLayerBase + subLayer;
@@ -75,7 +80,8 @@ public:
     // 只改颜色，不改排序/碰撞/存档；纯函数内联，测试目标无需额外链接 cpp。
     static std::size_t FadeOccludingWalls(const render::SpriteRect& playerRect,
                                           std::size_t playerIndex, std::uint32_t alpha,
-                                          std::vector<render::DrawItem>& items) {
+                                          std::vector<render::DrawItem>& items,
+                                          int playerZ = 0) {
         if (alpha >= 0xFFu || playerRect.w <= 0.0f || playerRect.h <= 0.0f ||
             playerIndex >= items.size()) {
             return 0;
@@ -84,7 +90,7 @@ public:
         std::size_t faded = 0;
         for (std::size_t i = playerIndex + 1; i < items.size(); ++i) {
             render::DrawItem& item = items[i];
-            if (item.cutawayTrimmed || item.stage != 1 || item.z != 0 ||
+            if (item.cutawayTrimmed || item.stage != 1 || item.z != playerZ ||
                 item.layer != static_cast<int>(world::SquareLayer::Wall)) {
                 continue;
             }
@@ -109,23 +115,25 @@ public:
     // M14-T10：玩家进入房间后把该房间上方（z≥1）的楼板/墙全部剖掉。
     // 匹配键是 z=0 地面格的房间 ID，因此不会误伤相邻房屋的上层；只改本帧颜色。
     static std::size_t CutawayUpperLayersInRoom(int roomId,
-                                                std::vector<render::DrawItem>& items) {
+                                                std::vector<render::DrawItem>& items,
+                                                int playerZ = 0) {
         if (roomId < 0) {
             return 0;
         }
-        return CutawayUpperLayersInRooms({roomId}, items);
+        return CutawayUpperLayersInRooms({roomId}, items, playerZ);
     }
 
     // M14-T10 对齐 PZ SetCutawayRoomsForPlayer：剖切房间是"当前房间 + 前方可见相邻房间"，
     // 上层（z≥1）按房间集合整体剖掉。
     static std::size_t CutawayUpperLayersInRooms(const std::vector<int>& roomIds,
-                                                 std::vector<render::DrawItem>& items) {
+                                                 std::vector<render::DrawItem>& items,
+                                                 int playerZ = 0) {
         if (roomIds.empty()) {
             return 0;
         }
         std::size_t hidden = 0;
         for (render::DrawItem& item : items) {
-            if (item.z < 1 || (item.color >> 24) == 0u) {
+            if (item.z <= playerZ || (item.color >> 24) == 0u) {
                 continue;
             }
             if (std::find(roomIds.begin(), roomIds.end(), item.roomId) == roomIds.end()) {
@@ -290,6 +298,8 @@ public:
     // 帧选择见 PickFrameIndex；资源缺失静默跳过（与 PushObject 同策略）。
     static void Collect(ecs::EcsWorld& world, const ecs::SpatialIndex& index,
                         const AssetProvider& assets, const ViewRect& view,
+                        const render::FloorView& floorView,
+                        bool verticalCulling,
                         std::vector<render::DrawItem>& items);
 };
 

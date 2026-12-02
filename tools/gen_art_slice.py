@@ -1439,6 +1439,14 @@ def build_specs():
         bbox = _bbox(canvas)
         specs.append((name, canvas, bbox, bbox[0], bbox[1], 64, 128))
 
+    for direction in ("north", "west"):
+        for top in (False, True):
+            canvas = base.make_stairs(direction, top)
+            bbox = _bbox(canvas)
+            level = "top" if top else "bottom"
+            specs.append((f"stairs_{level}_{direction[0]}_1", canvas, bbox,
+                          bbox[0], bbox[1], 64, 128))
+
     slice_icons = ("bandage", "canned_beans", "axe", "water_bottle", "backpack",
                    "hammer", "makeshift_spear", "padded_jacket", "repair_kit",
                    "radio_part", "wood")

@@ -164,7 +164,7 @@ TEST_CASE("M34-F2-T1 内置投掷物与 craft_molotov 配方") {
     std::string error;
     REQUIRE_MESSAGE(registry.LoadFile(root + "/assets/items.json", &error),
                     error);
-    CHECK(registry.Size() == 99);
+    CHECK(registry.Size() == 101);
 
     const items::ItemDef* stone = registry.Find("forage_stone");
     const items::ItemDef* spear = registry.Find("makeshift_spear");

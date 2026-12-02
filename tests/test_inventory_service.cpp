@@ -592,3 +592,30 @@ TEST_CASE("X-F1 2b-2 服务器仓库存取与所有权") {
     CHECK(items::CountOf(bag, "rag") == 1);
     CHECK(items::CountOf(storageContainer, "rag") == 1);
 }
+
+TEST_CASE("M38-T6 服务器拾取与装备拒绝跨层地面物品") {
+    Fixture fixture;
+    ecs::EcsWorld world;
+    const ecs::Entity player = MakePlayer(world);
+    game::PlayerInventoryService service(world, fixture.items, fixture.recipes,
+                                         nullptr, nullptr);
+    const ecs::Entity ground = game::SpawnGroundItem(
+        world, fixture.items, ecs::ItemInstance{"bandage", 1, 1.0f},
+        10.5f, 10.5f, 1);
+    REQUIRE(static_cast<bool>(ground != entt::null));
+
+    const game::InventoryResult crossFloorPickup =
+        service.Pickup(player, world.IdOf(ground).id);
+    CHECK_FALSE(crossFloorPickup.ok);
+    CHECK(crossFloorPickup.message.find("层") != std::string::npos);
+    const game::InventoryResult crossFloorEquip =
+        service.EquipLoot(player, world.IdOf(ground).id, 0);
+    CHECK_FALSE(crossFloorEquip.ok);
+
+    world.Registry().get<ecs::Position>(player).z = 1;
+    const game::InventoryResult sameFloorPickup =
+        service.Pickup(player, world.IdOf(ground).id);
+    CHECK(sameFloorPickup.ok);
+    CHECK(items::CountOf(world.Registry().get<ecs::Container>(player),
+                         "bandage") == 1);
+}

@@ -33,6 +33,7 @@ GridPick PickCellUnbounded(const glm::vec2& screenPx, int z) {
     GridPick pick;
     pick.x = static_cast<int>(std::floor(g.x));
     pick.y = static_cast<int>(std::floor(g.y));
+    pick.z = z;
     pick.hit = true;
     return pick;
 }

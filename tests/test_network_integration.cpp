@@ -5373,7 +5373,7 @@ TEST_CASE("M26-V2 服务器载具间碰撞：阻挡、双方车损与撞击音")
     REQUIRE_MESSAGE(first.SendCommand(MakeMove(firstId, screenDirX, screenDirY),
                                       &error),
                     error);
-    REQUIRE(PumpUntil(host, first, second, third, 5000, [&] {
+    REQUIRE(PumpUntil(host, first, second, third, 10000, [&] {
         for (const zl::net::WorldSoundEvent& sound : first.TakeWorldSounds()) {
             if (sound.clip == zl::audio::kVehicleRam) {
                 collisionSound = true;

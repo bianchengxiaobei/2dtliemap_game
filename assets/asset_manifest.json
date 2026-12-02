@@ -190,6 +190,38 @@
         ]
       }
     },
+    "object.stairs_bottom_n": {
+      "own": {
+        "atlas": "assets/own/atlas_own.atlas.json",
+        "frames": [
+          "stairs_bottom_n_1"
+        ]
+      }
+    },
+    "object.stairs_bottom_w": {
+      "own": {
+        "atlas": "assets/own/atlas_own.atlas.json",
+        "frames": [
+          "stairs_bottom_w_1"
+        ]
+      }
+    },
+    "object.stairs_top_n": {
+      "own": {
+        "atlas": "assets/own/atlas_own.atlas.json",
+        "frames": [
+          "stairs_top_n_1"
+        ]
+      }
+    },
+    "object.stairs_top_w": {
+      "own": {
+        "atlas": "assets/own/atlas_own.atlas.json",
+        "frames": [
+          "stairs_top_w_1"
+        ]
+      }
+    },
     "object.campfire": {
       "own": {
         "atlas": "assets/own/atlas_own.atlas.json",

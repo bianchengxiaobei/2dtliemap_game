@@ -67,11 +67,40 @@ struct MoveIntent {
     float y = 0.0f;
 };
 
+struct VerticalTraversal {
+    std::string linkId;
+    float fromX = 0.0f;
+    float fromY = 0.0f;
+    float toX = 0.0f;
+    float toY = 0.0f;
+    int fromZ = 0;
+    int toZ = 0;
+    float progress = 0.0f;
+    float duration = 0.0f;
+    float cooldown = 0.0f;
+    bool active = false;
+    bool resumePath = false;  // M38-T5：寻路驱动的过渡完成后保留 PathFollow
+};
+
+struct VerticalTraversalRequest {
+    bool pending = false;
+    bool resumePath = false;
+};
+
+struct VerticalTraversalBlocked {};
+
 struct StealthState {
     bool crouched = false;
     float speedScale = 1.0f;
     float noiseScale = 1.0f;
     float visibilityScale = 1.0f;
+};
+
+// M37-T4：光照对目标可发现性的运行时快照（WorldSimulation 每 tick 写，PerceptionSystem 读）。
+// sightScale 已包含夜间黑暗与局部光源暴露；exposure 仅用于调试/表现，不复制、不存档。
+struct LightExposure {
+    float sightScale = 1.0f;
+    float exposure = 0.0f;
 };
 
 // M34-F1-T5：远端玩家只读姿态；不参与本地 AI/移动结算。

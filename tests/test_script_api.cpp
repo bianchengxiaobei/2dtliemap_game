@@ -20,6 +20,7 @@
 #include "characters/components/CombatComponents.h"
 #include "characters/systems/CombatSystem.h"
 #include "core/Config.h"
+#include "core/Constants.h"
 #include "core/EventBus.h"
 #include "core/GameLoop.h"
 #include "core/GameTime.h"
@@ -1643,6 +1644,14 @@ TEST_CASE("M7-T3：Zombies.Spawn/Count/GetPosition（稳定 ID 句柄）") {
     CHECK(handle != 0);
     CHECK(f.api.ZombieCount() == 1);
 
+    const std::uint64_t upperHandle = f.api.SpawnZombie(10.0f, 11.0f, 1);
+    REQUIRE(upperHandle != 0);
+    const ecs::Entity upperZombie = f.ecs.FindById(upperHandle);
+    REQUIRE(upperZombie != ecs::EcsWorld::kNull);
+    CHECK(f.ecs.Registry().get<ecs::Position>(upperZombie).z == 1);
+    CHECK(f.api.SpawnZombie(10.0f, 11.0f, core::kMaxZ) == 0);
+    CHECK(f.api.SpawnZombie(10.0f, 11.0f, core::kMinZ - 1) == 0);
+
     script::ScriptVec3 position;
     REQUIRE(f.api.GetZombiePosition(handle, position));
     CHECK(position.x == doctest::Approx(10.0f));
@@ -1651,6 +1660,7 @@ TEST_CASE("M7-T3：Zombies.Spawn/Count/GetPosition（稳定 ID 句柄）") {
     CHECK_FALSE(f.api.GetZombiePosition(9999, position));  // 不存在
 
     f.ecs.Destroy(f.ecs.FindById(handle));
+    f.ecs.Destroy(f.ecs.FindById(upperHandle));
     f.ecs.Flush();
     CHECK(f.api.ZombieCount() == 0);
     CHECK_FALSE(f.api.GetZombiePosition(handle, position));  // 已销毁：句柄失效
@@ -2386,4 +2396,36 @@ TEST_CASE("X-F2b-2e：Content.RegisterPois/RegisterMissions 动态注册") {
     CHECK(f.api.RegisterPois("test_mod", poiJson, error) == 0);
     f.missionConfig.enabled = false;
     CHECK(f.api.RegisterMissions("test_mod", missionJson, error) == 0);
+}
+TEST_CASE("M38-T6 World.IsPassable 支持指定楼层") {
+    Fixture f;
+    world::Chunk chunk(0, 0);
+    chunk.Square(0, 0, 1).SetFloor({"tile.floor.wood"});
+    f.pathfinding.OnChunkLoaded(chunk);
+
+    CHECK(f.api.IsPassable(0, 0));
+    CHECK(f.api.IsPassable(0, 0, 0));
+    CHECK(f.api.IsPassable(0, 0, 1));
+    CHECK_FALSE(f.api.IsPassable(2, 3, 1));
+    CHECK_FALSE(f.api.IsPassable(50, 50, 1));
+    CHECK_FALSE(f.api.IsPassable(0, 0, 8));
+}
+
+TEST_CASE("M38-T9：World.GetSquare 与 IsPassable 支持负层") {
+    Fixture f;
+    world::GridSquare& square = f.world.GetOrCreateSquare(2, 3, -1);
+    square.SetFloor(world::SquareObject{"tile.floor.wood", 0, 0, false});
+
+    world::Chunk chunk(0, 0);
+    chunk.Square(2, 3, -1).SetFloor({"tile.floor.wood"});
+    f.pathfinding.OnChunkLoaded(chunk);
+
+    script::ScriptSquare out;
+    REQUIRE(f.api.GetSquare(2, 3, -1, out));
+    CHECK(out.loaded);
+    CHECK(out.hasFloor);
+    CHECK(out.floor.sprite == "tile.floor.wood");
+    CHECK(f.api.IsPassable(2, 3, -1));
+    CHECK_FALSE(f.api.IsPassable(50, 50, -1));
+    CHECK_FALSE(f.api.GetSquare(2, 3, -2, out));
 }

@@ -410,6 +410,8 @@ private:
     bool ExitServerVehicle(SessionPlayer& session, std::string* error);
     bool ToggleServerVehicleHeadlights(SessionPlayer& session,
                                        std::string* error);
+    bool ToggleServerHeldLight(SessionPlayer& session, std::string* error);
+    void TickServerHeldLights(float dt);
     bool HonkServerVehicleHorn(SessionPlayer& session, std::string* error);
     bool ServiceServerVehicle(SessionPlayer& session,
                               const net::Command& command, std::string* error);
@@ -426,7 +428,8 @@ private:
     void StandbyOwnedCompanion(std::uint64_t ownerStableId, const char* reason);
     // M31-T8：每会话兴趣窗口并集；无会话时退回默认出生点。
     std::vector<glm::vec2> CollectInterestFocuses() const;
-    bool ProfilePosition(const PlayerProfile& profile, glm::vec2* out) const;
+    bool ProfilePosition(const PlayerProfile& profile, glm::vec2* out,
+                         int* outZ = nullptr) const;
     void StreamServerInterest();
     void RestoreServerForageState();
     void StoreServerForageState();
@@ -797,6 +800,7 @@ private:
     bool m_demoLootSpawned = false;
     bool m_demoLootContainersSpawned = false;
     bool m_houseLootContainersSpawned = false;
+    bool m_basementLootContainersSpawned = false;
     bool m_worldLoadedFromSave = false;
     struct ServerPoiRuntime {
         bool containersSpawned = false;

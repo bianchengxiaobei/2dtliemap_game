@@ -83,7 +83,7 @@ private:
     std::array<std::vector<SquareObject>, kSquareLayerCount> m_layers;
     int32_t m_x = 0;
     int32_t m_y = 0;
-    int8_t m_z = 0;         // [0, kMaxZ)
+    int8_t m_z = 0;         // [kMinZ, kMaxZ)
     int16_t m_roomId = -1;  // -1 = 室外；房间数上限 32767（对齐 PZ roomID）
 };
 

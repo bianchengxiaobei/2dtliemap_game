@@ -99,6 +99,8 @@
     { "id": "hospital_patient_log", "name": "诊所隔离记录", "icon": "item.magazine_cooking", "weight": 0.05, "maxStack": 1, "type": "generic" },
     { "id": "checkpoint_patrol_log", "name": "检查站巡逻记录", "icon": "item.magazine_cooking", "weight": 0.05, "maxStack": 1, "type": "generic" },
     { "id": "checkpoint_keycard", "name": "检查站门禁卡", "icon": "item.radio_part", "weight": 0.05, "maxStack": 1, "type": "generic" },
-    { "id": "farm_supply_log", "name": "农场仓入库单", "icon": "item.magazine_cooking", "weight": 0.05, "maxStack": 1, "type": "generic" }
+    { "id": "farm_supply_log", "name": "农场仓入库单", "icon": "item.magazine_cooking", "weight": 0.05, "maxStack": 1, "type": "generic" },
+    { "id": "flashlight", "name": "手电筒", "icon": "item.energy_bar", "weight": 0.5, "maxStack": 1, "type": "light", "light": { "kind": "flashlight", "radius": 6.5, "chargeSeconds": 480 } },
+    { "id": "lantern", "name": "提灯", "icon": "item.water_bottle", "weight": 1.2, "maxStack": 1, "type": "light", "light": { "kind": "lantern", "radius": 4.8, "chargeSeconds": 720 } }
   ]
 }

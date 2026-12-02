@@ -1,0 +1,37 @@
+{
+ "mapId": "vertical_demo_m38",
+ "seed": 20261201,
+ "generatorVersion": 3,
+ "bounds": {
+  "chunkX0": 0,
+  "chunkY0": 0,
+  "chunksX": 10,
+  "chunksY": 8
+ },
+ "chunksTotal": 80,
+ "chunksWritten": 4,
+ "sparseChunks": 76,
+ "objects": 203,
+ "objectKinds": {
+  "wall.brick": 91,
+  "wall.window_h": 1,
+  "wall.door": 1,
+  "tile.floor.wood": 100,
+  "wall.window_v": 2,
+  "object.workbench": 3,
+  "object.crate": 1,
+  "object.stairs_bottom_n": 2,
+  "object.stairs_top_n": 2
+ },
+ "rooms": 3,
+ "floorOverrides": 48,
+ "floorKinds": {
+  "w": 48
+ },
+ "verticalLinks": 2,
+ "stairs": [
+  "m38_house_stairs",
+  "m38_house_basement_stairs"
+ ],
+ "mapHash": "9cd09fb0d7413feb"
+}

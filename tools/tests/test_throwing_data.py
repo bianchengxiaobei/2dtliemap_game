@@ -22,7 +22,7 @@ class ThrowingDataTest(unittest.TestCase):
 
     def test_throwable_contract_and_ranges(self):
         self.assertEqual(self.item_doc["format"], "items-v1")
-        self.assertEqual(len(self.item_doc["items"]), 99)
+        self.assertEqual(len(self.item_doc["items"]), 101)
         self.assertEqual(
             set(self.items["forage_stone"]["throwable"]),
             {

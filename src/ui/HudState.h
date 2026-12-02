@@ -68,6 +68,9 @@ struct HudState {
     float rangedReloadRemaining = 0.0f;
     std::string rangedStatus;
     std::string rangedTone = "info";
+    // M37-T3：主手手电/提灯开关、剩余电量与耗尽提示。
+    std::string lightStatus;
+    std::string lightTone = "info";
     // M34-F2-T6：投掷射程/回收提示、冷却与最近一次结果（单机）。
     bool throwValid = false;
     std::string throwName;

@@ -61,6 +61,7 @@ inline constexpr MenuKeyBindingDef kMenuBindingDefs[] = {
     {"Drop", "丢弃", "bind-Drop", "G"},
     {"Pause", "暂停/倍速", "bind-Pause", "F1"},
     {"Stealth", "潜行", "bind-Stealth", "N"},
+    {"HandheldLight", "手电 / 提灯", "bind-HandheldLight", "U"},
 };
 
 using MenuActionHandler = std::function<void(MenuActionType)>;

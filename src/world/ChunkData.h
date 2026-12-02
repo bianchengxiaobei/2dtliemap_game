@@ -49,4 +49,8 @@ struct ChunkData {
 // 接受非 const 引用：floors/objects 的字符串会被搬移（避免挂接阶段拷贝）。
 void ApplyChunkData(ChunkData& data, Chunk& chunk);
 
+// M38-T9：vertical.basement=false 时在挂接前移除 z<0 的对象/房间。
+// floors 网格只表达 z=0，保持不变。
+void RemoveBasementContent(ChunkData& data);
+
 }  // namespace zl::world

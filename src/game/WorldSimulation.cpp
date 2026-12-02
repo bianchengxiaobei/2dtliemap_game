@@ -52,6 +52,7 @@
 #include "game/FireSystem.h"
 #include "game/GroundItems.h"
 #include "game/HomesteadComponents.h"
+#include "game/LightPerception.h"
 #include "game/LootContainers.h"
 #include "game/Objectives.h"
 #include "game/RandomEvents.h"
@@ -71,6 +72,9 @@
 #include "game/SettlementNpc.h"
 #include "game/SettlementReputation.h"
 #include "game/WorldEventDirector.h"
+#include "game/VehicleComponents.h"
+#include "game/VerticalLinkRegistry.h"
+#include "game/VerticalTraversalSystem.h"
 #include "game/WorldEventRuntime.h"
 #include "game/WorldQueries.h"
 #include "game/ZombieFactory.h"
@@ -269,6 +273,15 @@ struct WorldSimulation::Impl {
 
     std::unique_ptr<world::World> world;
     std::unique_ptr<world::ChunkManager> chunks;
+    std::unique_ptr<VerticalLinkRegistry> verticalLinks;
+    std::unique_ptr<VerticalTraversalSystem> verticalTraversalSystem;
+    bool verticalStairsEnabled = true;
+    bool verticalAutoStairs = true;
+    bool verticalPathfinding3d = true;
+    bool basementEnabled = true;
+    bool verticalCombatSpawned = false;
+    float verticalTriggerRadius = 0.35f;
+    float verticalTransitionSeconds = 0.7f;
     std::unique_ptr<world::WorldGraph> graph;
     std::unique_ptr<world::RegionStreaming> regions;
     std::unique_ptr<RegionEventDirector> regionEvents;
@@ -315,11 +328,14 @@ struct WorldSimulation::Impl {
     WeatherState currentWeather;
     float campfireWarmthRadius = 3.0f;
     WeatherKind lastWeatherKind = WeatherKind::Clear;
+    bool lastWeatherThunder = false;
     bool weatherLogged = false;
 
     std::unique_ptr<ai::PathFollowSystem> pathFollowSystem;
     std::unique_ptr<ai::AiSystem> aiSystem;
     std::unique_ptr<ai::PerceptionSystem> perceptionSystem;
+    LightPerceptionConfig lightPerception;
+    float floodlightLightRadius = 6.0f;
     std::unique_ptr<ai::ZombieSpecialSystem> zombieSpecialSystem;
     std::unique_ptr<ai::LodSystem> lodSystem;
     std::unique_ptr<ai::BoidsSystem> boidsSystem;
@@ -432,6 +448,10 @@ struct WorldSimulation::Impl {
 
     bool IsBlocked(int wx, int wy) const {
         return world == nullptr || IsSquareBlocked(*world, wx, wy, 0);
+    }
+
+    bool IsBlockedAt(int wx, int wy, int z) const {
+        return world == nullptr || IsSquareBlocked(*world, wx, wy, z);
     }
 
     void ClearEntities() {
@@ -650,11 +670,14 @@ struct WorldSimulation::Impl {
         if (pathFollowSystem != nullptr) {
             pathFollowSystem->SetEnvironmentMoveScale(currentWeather.moveScale);
         }
-        if (!weatherLogged || currentWeather.kind != lastWeatherKind) {
+        if (!weatherLogged || currentWeather.kind != lastWeatherKind ||
+            currentWeather.thunderStorm != lastWeatherThunder) {
             lastWeatherKind = currentWeather.kind;
+            lastWeatherThunder = currentWeather.thunderStorm;
             weatherLogged = true;
-            ZL_INFO("weather", "天气切换：{}，环境 {:.1f}°C，能见度 x{:.2f}，尸速 x{:.2f}，游戏分钟 {:.1f}，周期 {:.1f}",
+            ZL_INFO("weather", "天气切换：{} 雷暴={}，环境 {:.1f}°C，能见度 x{:.2f}，尸速 x{:.2f}，游戏分钟 {:.1f}，周期 {:.1f}",
                     WeatherSystem::KindName(currentWeather.kind),
+                    currentWeather.thunderStorm ? "on" : "off",
                     static_cast<double>(currentWeather.ambientC),
                     static_cast<double>(currentWeather.sightScale),
                     static_cast<double>(currentWeather.moveScale),
@@ -663,6 +686,111 @@ struct WorldSimulation::Impl {
                         : 0.0,
                     static_cast<double>(weatherSystem->Params().periodMinutes));
         }
+    }
+
+    void UpdateLightPerception(ecs::EcsWorld& value) {
+        if (options.gameTime == nullptr) {
+            return;
+        }
+        entt::registry& registry = value.Registry();
+        const core::DateTime& now = options.gameTime->Now();
+        const float night = render::NightStrength(now.hour, now.minute);
+
+        struct LightProbe {
+            float x = 0.0f;
+            float y = 0.0f;
+            int z = 0;
+            float radius = 0.0f;
+            float intensity = 0.0f;
+        };
+        std::vector<LightProbe> probes;
+        probes.reserve(32);
+        registry.view<ecs::FireSource, ecs::FireAnchor>().each(
+            [&](const ecs::Entity, const ecs::FireSource& source,
+                const ecs::FireAnchor& anchor) {
+                float intensity = lightPerception.fireExposure;
+                if (source.phase == ecs::FirePhase::Igniting) {
+                    intensity *= 0.55f;
+                } else if (source.phase == ecs::FirePhase::Burning) {
+                    intensity *= 1.0f;
+                } else if (source.phase == ecs::FirePhase::Smoldering) {
+                    intensity *= 0.55f;
+                } else {
+                    return;
+                }
+                probes.push_back(LightProbe{
+                    static_cast<float>(anchor.x) + 0.5f,
+                    static_cast<float>(anchor.y) + 0.5f, anchor.z,
+                    std::max(1.0f, source.heatRadius), intensity});
+            });
+        registry.view<ecs::Floodlight, ecs::Position>().each(
+            [&](const ecs::Entity, const ecs::Floodlight& floodlight,
+                const ecs::Position& position) {
+                if (!floodlight.on || !floodlight.powered) {
+                    return;
+                }
+                probes.push_back(LightProbe{position.x, position.y, position.z,
+                                            floodlightLightRadius,
+                                            lightPerception.floodlightExposure});
+            });
+        registry.view<ecs::Vehicle, ecs::Position>().each(
+            [&](const ecs::Entity, const ecs::Vehicle& vehicle,
+                const ecs::Position& position) {
+                if (!vehicle.headlights) {
+                    return;
+                }
+                probes.push_back(LightProbe{position.x, position.y, position.z,
+                                            lightPerception.vehicleLightRadius,
+                                            lightPerception.vehicleExposure});
+            });
+
+        registry.view<ecs::PlayerTag, ecs::Position>().each(
+            [&](const ecs::Entity entity, const ecs::Position& position) {
+                const auto* health = registry.try_get<ecs::Health>(entity);
+                if (health != nullptr && health->current <= 0.0f) {
+                    return;
+                }
+                if (registry.any_of<ecs::Dying>(entity)) {
+                    return;
+                }
+                float exposure = 0.0f;
+                for (const LightProbe& probe : probes) {
+                    exposure = std::max(
+                        exposure,
+                        LightIntensityAt(position.x, position.y, position.z,
+                                         probe.x, probe.y, probe.z,
+                                         probe.radius, probe.intensity));
+                }
+                if (options.items != nullptr) {
+                    if (const auto* equipment =
+                            registry.try_get<ecs::Equipment>(entity);
+                        equipment != nullptr) {
+                        const auto& held = equipment->slots[static_cast<std::size_t>(
+                            ecs::EquipSlot::PrimaryHand)];
+                        if (held.has_value()) {
+                            const items::ItemDef* def =
+                                options.items->Find(held->defId);
+                            if (def != nullptr && def->light.has_value() &&
+                                items::IsHandheldLightActive(*def, *held)) {
+                                const float charge =
+                                    std::clamp(held->condition, 0.0f, 1.0f);
+                                exposure = std::max(
+                                    exposure,
+                                    lightPerception.handheldExposure *
+                                        (0.45f + 0.55f * std::sqrt(charge)));
+                            }
+                        }
+                    }
+                }
+                exposure = std::clamp(exposure, 0.0f, 1.0f);
+                const bool indoor =
+                    world != nullptr &&
+                    game::IsIndoors(*world, position.x, position.y, position.z);
+                auto& sample = registry.get_or_emplace<ecs::LightExposure>(entity);
+                sample.exposure = exposure;
+                sample.sightScale = LightSightScale(night, indoor, exposure,
+                                                    lightPerception);
+            });
     }
 
     void UpdateClimate(ecs::EcsWorld& value, float dt) {
@@ -825,6 +953,45 @@ bool WorldSimulation::Init(std::string* error) {
         streamingConfig.residentRadius, enforceMapBounds);
     s.chunks->SetPredictionConfig(streamingConfig.maxLookaheadChunks,
                                   streamingConfig.lookaheadSeconds);
+    s.verticalLinks = std::make_unique<VerticalLinkRegistry>();
+    s.verticalTraversalSystem = std::make_unique<VerticalTraversalSystem>();
+    const bool verticalEnabled = config.Get<bool>("vertical.enabled", true);
+    s.basementEnabled = config.Get<bool>("vertical.basement", true);
+    s.chunks->SetBasementEnabled(s.basementEnabled);
+    s.verticalStairsEnabled = config.Get<bool>("vertical.stairs", true);
+    s.verticalAutoStairs = config.Get<bool>("vertical.autoStairs", true);
+    s.verticalPathfinding3d = config.Get<bool>("vertical.pathfinding3d", true);
+    s.verticalTriggerRadius = static_cast<float>(std::clamp(
+        config.Get<double>("vertical.triggerRadius",
+                           world::kVerticalLinkDefaultTriggerRadius),
+        static_cast<double>(world::kVerticalLinkMinTriggerRadius),
+        static_cast<double>(world::kVerticalLinkMaxTriggerRadius)));
+    s.verticalTransitionSeconds = static_cast<float>(std::clamp(
+        config.Get<double>("vertical.transitionSeconds",
+                           world::kVerticalLinkDefaultDurationSeconds),
+        static_cast<double>(world::kVerticalLinkMinDurationSeconds),
+        static_cast<double>(world::kVerticalLinkMaxDurationSeconds)));
+    std::vector<world::VerticalLink> enabledLinks;
+    enabledLinks.reserve(s.chunks->Map().verticalLinks.size());
+    for (const world::VerticalLink& link : s.chunks->Map().verticalLinks) {
+        if (s.basementEnabled || (link.from.z >= 0 && link.to.z >= 0)) {
+            enabledLinks.push_back(link);
+        }
+    }
+    const std::size_t basementLinks =
+        s.chunks->Map().verticalLinks.size() - enabledLinks.size();
+    s.verticalLinks->Configure(std::move(enabledLinks), verticalEnabled);
+    ZL_INFO("world",
+            "垂直连接：{} 条有效，{} 条地图禁用，{} 条地下层链接；总开关 {}；"
+            "地下室 {}；楼梯触发 {}，自动 {}，过渡 {:.2f}s",
+            s.verticalLinks->Links().size(),
+            s.chunks->Map().rejectedVerticalLinks,
+            basementLinks,
+            verticalEnabled ? "启用" : "总开关关闭（vertical.enabled=false）",
+            s.basementEnabled ? "启用" : "关闭（vertical.basement=false）",
+            s.verticalStairsEnabled ? "启用" : "关闭",
+            s.verticalAutoStairs ? "启用" : "仅 E",
+            static_cast<double>(s.verticalTransitionSeconds));
     if (hasWorldDefinition) {
         s.graph = std::make_unique<world::WorldGraph>(worldDefinition);
         if (!s.graph->Valid()) {
@@ -890,14 +1057,26 @@ bool WorldSimulation::Init(std::string* error) {
     }
 
     s.physics = std::make_unique<physics::PhysicsWorld>();
+    s.physics->SetBuildAllFloors(verticalEnabled);
+    s.physics->SetBuildBasement(s.basementEnabled);
     const world::MapLoader::Meta& loadedMeta = s.chunks->Map();
     ai::AStarOptions pathOptions;
     pathOptions.maxExpansions = config.Get<int>("pathfinding.maxExpansions", 200000);
+    pathOptions.verticalCost = static_cast<float>(
+        config.Get<double>("pathfinding.verticalCost", pathOptions.verticalCost));
     s.pathfinding = std::make_unique<ai::PathfindingService>(
         s.options.tasks,
         ai::MapChunkBounds{loadedMeta.chunkX0, loadedMeta.chunkY0, loadedMeta.chunksX,
                            loadedMeta.chunksY},
         pathOptions);
+    const bool pathfinding3d = verticalEnabled && s.verticalStairsEnabled &&
+                               s.verticalPathfinding3d;
+    if (pathfinding3d) {
+        s.pathfinding->SetVerticalLinks(s.verticalLinks->Links());
+    }
+    ZL_INFO("ai", "3D 寻路：{}（vertical.pathfinding3d={}）",
+            pathfinding3d ? "启用" : "关闭（仅同层）",
+            s.verticalPathfinding3d ? "true" : "false");
 
     s.chunks->SetChunkCallbacks(
         [&s](world::Chunk& chunk, int cx, int cy) {
@@ -923,6 +1102,11 @@ bool WorldSimulation::Init(std::string* error) {
                                    ") 加载失败：" + chunkError);
                     ZL_ERROR("save", "chunk ({},{}) 加载失败：{}", cx, cy, chunkError);
                 }
+            }
+            if (!s.basementEnabled &&
+                (chunk.NonEmptyZMask() & core::FloorMaskBit(-1)) != 0) {
+                chunk.ClearFloor(-1);
+                chunk.CaptureBaseline();
             }
             s.physics->BuildChunkStatics(cx, cy, chunk);
             s.pathfinding->OnChunkLoaded(chunk);
@@ -974,6 +1158,8 @@ bool WorldSimulation::Init(std::string* error) {
     aiAttack.armored = LoadZombieAttack(config, "combat.zombieAttacks.armored",
                                         aiAttack.armored);
     s.aiSystem = std::make_unique<ai::AiSystem>(walkable, aiAttack);
+    s.aiSystem->SetWalkableQuery3D(
+        [&s](int wx, int wy, int z) { return !s.IsBlockedAt(wx, wy, z); });
 
     ai::PerceptionParams perceptionParams;
     perceptionParams.sightRadius =
@@ -986,8 +1172,39 @@ bool WorldSimulation::Init(std::string* error) {
         static_cast<float>(config.Get<double>("perception.alertDecaySeconds", 8.0));
     perceptionParams.wallAttenuation =
         static_cast<float>(config.Get<double>("perception.wallAttenuation", 0.6));
+    LightPerceptionConfig lightPerception;
+    lightPerception.outdoorNightSightScale = static_cast<float>(
+        config.Get<double>("perception.outdoorNightSightScale", 0.60));
+    lightPerception.indoorNightSightScale = static_cast<float>(
+        config.Get<double>("perception.indoorNightSightScale", 0.52));
+    lightPerception.lightExposureBonus = static_cast<float>(
+        config.Get<double>("perception.lightExposureBonus", 0.55));
+    lightPerception.handheldExposure = static_cast<float>(
+        config.Get<double>("perception.handheldExposure", 0.90));
+    lightPerception.fireExposure = static_cast<float>(
+        config.Get<double>("perception.fireExposure", 0.85));
+    lightPerception.floodlightExposure = static_cast<float>(
+        config.Get<double>("perception.floodlightExposure", 0.70));
+    lightPerception.vehicleExposure = static_cast<float>(
+        config.Get<double>("perception.vehicleExposure", 0.60));
+    lightPerception.vehicleLightRadius = static_cast<float>(
+        config.Get<double>("perception.vehicleLightRadius", 5.0));
+    s.lightPerception = SanitizeLightPerceptionConfig(lightPerception);
+    s.floodlightLightRadius = static_cast<float>(std::clamp(
+        config.Get<double>("power.floodlightRadius", 6.0), 1.0, 12.0));
+    ZL_INFO("perception",
+            "光照感知：夜外视距 x{:.2f}，夜内 x{:.2f}，满暴露 +{:.0f}%，手电/火/泛光/车灯 {:.2f}/{:.2f}/{:.2f}/{:.2f}",
+            static_cast<double>(s.lightPerception.outdoorNightSightScale),
+            static_cast<double>(s.lightPerception.indoorNightSightScale),
+            static_cast<double>(s.lightPerception.lightExposureBonus * 100.0f),
+            static_cast<double>(s.lightPerception.handheldExposure),
+            static_cast<double>(s.lightPerception.fireExposure),
+            static_cast<double>(s.lightPerception.floodlightExposure),
+            static_cast<double>(s.lightPerception.vehicleExposure));
     s.perceptionSystem =
         std::make_unique<ai::PerceptionSystem>(walkable, perceptionParams);
+    s.perceptionSystem->SetWalkableQuery3D(
+        [&s](int wx, int wy, int z) { return !s.IsBlockedAt(wx, wy, z); });
     s.soundSubscription = s.options.events->Subscribe(
         core::kOnSound, [&s](const core::Event& event) {
             const auto* sound = std::get_if<core::SoundEvent>(&event.payload);
@@ -1205,6 +1422,8 @@ bool WorldSimulation::Init(std::string* error) {
         static_cast<float>(config.Get<double>("weather.clearWeight", 0.45));
     weatherParams.rainWeight =
         static_cast<float>(config.Get<double>("weather.rainWeight", 0.25));
+    weatherParams.thunderStormChance = static_cast<float>(
+        config.Get<double>("weather.thunderStormChance", 0.35));
     weatherParams.fogWeight =
         static_cast<float>(config.Get<double>("weather.fogWeight", 0.17));
     weatherParams.coldSnapWeight =
@@ -1497,6 +1716,12 @@ bool WorldSimulation::Init(std::string* error) {
     s.inputSystem = std::make_unique<characters::InputSystem>();
     s.needsSystem = std::make_unique<characters::NeedsSystem>(needsParams);
     s.movementSystem = std::make_unique<characters::MovementSystem>();
+    s.movementSystem->SetWalkableQuery([&s](int wx, int wy, int z) {
+        if (z == 0) {
+            return true;  // 地面层沿用原有物理/A* 规则
+        }
+        return s.world != nullptr && HasStandableFloor(*s.world, wx, wy, z);
+    });
     s.physicsSyncSystem = std::make_unique<physics::PhysicsSyncSystem>(s.physics.get());
     s.actionPresentationSystem =
         std::make_unique<characters::ActionPresentationSystem>();
@@ -1516,7 +1741,8 @@ bool WorldSimulation::Init(std::string* error) {
             registry.try_get<ecs::Position>(source);
         const auto* targetPosition =
             registry.try_get<ecs::Position>(target);
-        if (sourcePosition == nullptr || targetPosition == nullptr) {
+        if (sourcePosition == nullptr || targetPosition == nullptr ||
+            sourcePosition->z != targetPosition->z) {
             return false;
         }
         ecs::DamageEvent event;
@@ -1786,6 +2012,10 @@ bool WorldSimulation::Init(std::string* error) {
     });
     systems.AddSystem("InputSystem",
                       [&s](ecs::EcsWorld& value, float) { s.inputSystem->Update(value); });
+    systems.AddSystem("LightPerceptionSystem",
+                      [&s](ecs::EcsWorld& value, float) {
+                          s.UpdateLightPerception(value);
+                      });
     systems.AddSystem("PerceptionSystem", [&s](ecs::EcsWorld& value, float dt) {
         s.perceptionSystem->Update(value, dt);
     });
@@ -1819,6 +2049,22 @@ bool WorldSimulation::Init(std::string* error) {
     systems.AddSystem("PathFollowSystem", [&s](ecs::EcsWorld& value, float dt) {
         s.pathFollowSystem->Update(value, dt);
     });
+    systems.AddSystem("VerticalTraversalSystem",
+                      [&s](ecs::EcsWorld& value, float dt) {
+                          if (s.verticalTraversalSystem == nullptr) {
+                              return;
+                          }
+                          VerticalTraversalSystem::Context context;
+                          context.links = s.verticalLinks.get();
+                          context.world = s.world.get();
+                          context.physics = s.physics.get();
+                          context.stairsEnabled = s.verticalStairsEnabled;
+                          context.autoStairs = s.verticalAutoStairs;
+                          context.triggerRadius = s.verticalTriggerRadius;
+                          context.transitionSeconds =
+                              s.verticalTransitionSeconds;
+                          s.verticalTraversalSystem->Update(value, dt, context);
+                      });
     systems.AddSystem("BoidsSystem",
                       [&s](ecs::EcsWorld& value, float) { s.boidsSystem->Update(value); });
     systems.AddSystem("AnimalSystem", [&s](ecs::EcsWorld&, float dt) {
@@ -2192,6 +2438,10 @@ glm::vec2 WorldSimulation::Focus() const {
     return m_impl->focus;
 }
 
+bool WorldSimulation::BasementEnabled() const {
+    return m_impl->basementEnabled;
+}
+
 void WorldSimulation::Stream() {
     Impl& s = *m_impl;
     if (!s.initialized || s.chunks == nullptr) {
@@ -2230,6 +2480,7 @@ void WorldSimulation::StreamAt(float focusX, float focusY, float velocityX,
     }
     s.chunks->Update(focusX, focusY);
     s.chunks->ProcessResults();
+    s.verticalLinks->Refresh(*s.world);
 }
 
 void WorldSimulation::StreamAtFocuses(
@@ -2250,6 +2501,7 @@ void WorldSimulation::StreamAtFocuses(
     }
     s.chunks->UpdateFocuses(points);
     s.chunks->ProcessResults();
+    s.verticalLinks->Refresh(*s.world);
 }
 
 world::RegionStreaming* WorldSimulation::Regions() {
@@ -3216,6 +3468,14 @@ ecs::Entity WorldSimulation::RestoreNetworkPlayer(const save::SavedEntity& snaps
         s.ecs->Flush();
         return fail("恢复玩家失败：" + applyError);
     }
+    if (!s.basementEnabled) {
+        const auto* position = s.ecs->Registry().try_get<ecs::Position>(entity);
+        if (position != nullptr && position->z < 0) {
+            s.ecs->Destroy(entity);
+            s.ecs->Flush();
+            return fail("恢复玩家失败：vertical.basement=false，档案位于地下室");
+        }
+    }
 
     if (!s.RestoreRuntimeComponents({entity})) {
         s.ecs->Destroy(entity);
@@ -3297,11 +3557,18 @@ ecs::Entity WorldSimulation::RestoreNetworkPlayer(const save::SavedEntity& snaps
 ecs::Entity WorldSimulation::RespawnNetworkPlayer(const save::SavedEntity& snapshot,
                                                   float targetX, float targetY,
                                                   int searchRadius, bool resetHealth,
-                                                  std::string* error) {
+                                                  std::string* error, int targetZ) {
     Impl& s = *m_impl;
     if (!s.initialized || s.ecs == nullptr || s.world == nullptr) {
         if (error != nullptr) {
             *error = "复活玩家失败：模拟未初始化";
+        }
+        return entt::null;
+    }
+    if (!core::IsValidZ(targetZ) ||
+        (targetZ < 0 && !s.basementEnabled)) {
+        if (error != nullptr) {
+            *error = "复活点楼层不可用";
         }
         return entt::null;
     }
@@ -3317,10 +3584,12 @@ ecs::Entity WorldSimulation::RespawnNetworkPlayer(const save::SavedEntity& snaps
     }
     int spawnX = 0;
     int spawnY = 0;
-    if (!ai::FindNearestWalkable(
-            targetGridX, targetGridY, std::max(1, searchRadius),
-            [&s](int wx, int wy) { return !s.IsBlocked(wx, wy); }, &spawnX,
-            &spawnY)) {
+    if (!ai::FindNearestWalkable3D(
+            targetGridX, targetGridY, targetZ, std::max(1, searchRadius),
+            [&s](int wx, int wy, int wz) {
+                return !s.IsBlockedAt(wx, wy, wz);
+            },
+            &spawnX, &spawnY)) {
         if (error != nullptr) {
             *error = "复活点附近没有可行走格";
         }
@@ -3337,17 +3606,17 @@ ecs::Entity WorldSimulation::RespawnNetworkPlayer(const save::SavedEntity& snaps
         position != nullptr) {
         position->x = static_cast<float>(spawnX) + 0.5f;
         position->y = static_cast<float>(spawnY) + 0.5f;
-        position->z = 0;
+        position->z = targetZ;
     }
     if (auto* rigid = registry.try_get<ecs::RigidBody>(entity);
         rigid != nullptr && rigid->body != nullptr && s.physics != nullptr) {
         s.physics->TeleportBody(rigid->body, static_cast<float>(spawnX) + 0.5f,
-                                static_cast<float>(spawnY) + 0.5f, 0);
+                                static_cast<float>(spawnY) + 0.5f, targetZ);
     }
     s.focus = glm::vec2(static_cast<float>(spawnX) + 0.5f,
                         static_cast<float>(spawnY) + 0.5f);
-    ZL_INFO("sim", "网络玩家复活：stableId={}，出生格 ({}, {})", snapshot.stableId,
-            spawnX, spawnY);
+    ZL_INFO("sim", "网络玩家复活：stableId={}，出生格 ({}, {}, z{})",
+            snapshot.stableId, spawnX, spawnY, targetZ);
     return entity;
 }
 
@@ -3373,6 +3642,21 @@ ecs::Entity WorldSimulation::SpawnZombieAt(float x, float y,
     }
     return SpawnZombie(*s.ecs, s.physics.get(), x, y, s.options.events, variant,
                        stableId, &s.combatRules);
+}
+
+ecs::Entity WorldSimulation::SpawnZombieOnFloorAt(float x, float y, int z,
+                                                  std::uint64_t stableId) {
+    Impl& s = *m_impl;
+    if (!s.initialized || s.ecs == nullptr || !std::isfinite(x) ||
+        !std::isfinite(y) || !core::IsValidZ(z) ||
+        (z < 0 && !s.basementEnabled)) {
+        return entt::null;
+    }
+    const int hour = CurrentZombieSpawnHour(s.options.gameTime);
+    const ecs::ZombieVariantKind variant =
+        PickZombieVariant(x, y, hour, ++s.zombieSpawnSerial);
+    return SpawnZombie(*s.ecs, s.physics.get(), x, y, s.options.events, variant,
+                       stableId, &s.combatRules, z);
 }
 
 ecs::Entity WorldSimulation::SpawnCompanionAt(
@@ -3738,12 +4022,127 @@ ecs::Entity WorldSimulation::EnsureLocalPlayer(float targetX, float targetY,
     s.player = s.SpawnPlayer(static_cast<float>(spawnX) + 0.5f,
                              static_cast<float>(spawnY) + 0.5f);
     if (s.player != entt::null) {
-        s.focus = glm::vec2(static_cast<float>(spawnX) + 0.5f,
-                            static_cast<float>(spawnY) + 0.5f);
+        // 仅开发/测试：--world.debugItems=flashlight,bandage 用于手动光照验收。
+        if (s.options.config != nullptr && s.options.items != nullptr) {
+            const std::string debugItems =
+                s.options.config->Get<std::string>("world.debugItems", "");
+            auto* container = s.ecs->Registry().try_get<ecs::Container>(s.player);
+            if (container != nullptr && !debugItems.empty()) {
+                std::size_t begin = 0;
+                while (begin <= debugItems.size()) {
+                    const std::size_t end = debugItems.find(',', begin);
+                    const std::string id = debugItems.substr(
+                        begin, end == std::string::npos ? std::string::npos
+                                                       : end - begin);
+                    if (!id.empty() && s.options.items->Find(id) != nullptr) {
+                        (void)items::AddItem(
+                            *container, *s.options.items,
+                            ecs::ItemInstance{id, 1, 1.0f});
+                    }
+                    if (end == std::string::npos) {
+                        break;
+                    }
+                    begin = end + 1;
+                }
+            }
+        }
+        int finalX = spawnX;
+        int finalY = spawnY;
+        int finalZ = 0;
+        bool debugPlacement = false;
+        // M38-T3 调试入口：--world.debugPlayerZ=1 把本地玩家放到指定楼层。
+        // 仅用于开发/测试；找不到该层可站立格时回退 z=0。
+        const int debugZ = s.options.config != nullptr
+                               ? s.options.config->Get<int>("world.debugPlayerZ", 0)
+                               : 0;
+        if (debugZ != 0) {
+            if (!core::IsValidZ(debugZ)) {
+                ZL_WARN("sim", "world.debugPlayerZ={} 非法，回退 z=0", debugZ);
+            } else if (debugZ < 0 && !s.basementEnabled) {
+                ZL_WARN("sim", "world.debugPlayerZ={} 但 vertical.basement=false，回退 z=0",
+                        debugZ);
+            } else {
+                int debugX = 0;
+                int debugY = 0;
+                if (ai::FindNearestWalkable(
+                        targetGridX, targetGridY, std::max(1, searchRadius),
+                        [&s, debugZ](int wx, int wy) {
+                            return !s.IsBlockedAt(wx, wy, debugZ);
+                        },
+                        &debugX, &debugY)) {
+                    finalX = debugX;
+                    finalY = debugY;
+                    finalZ = debugZ;
+                    debugPlacement = true;
+                } else {
+                    ZL_WARN("sim", "world.debugPlayerZ={} 附近无可站立格，回退 z=0",
+                            debugZ);
+                }
+            }
+        }
+        // M38-T4 调试入口：--world.debugPlayerX/Y 把本地玩家放到验收点附近。
+        if (s.options.config != nullptr &&
+            s.options.config->Has("world.debugPlayerX") &&
+            s.options.config->Has("world.debugPlayerY")) {
+            const int debugX =
+                s.options.config->Get<int>("world.debugPlayerX", finalX);
+            const int debugY =
+                s.options.config->Get<int>("world.debugPlayerY", finalY);
+            int foundX = 0;
+            int foundY = 0;
+            if (ai::FindNearestWalkable(
+                    debugX, debugY, std::max(1, searchRadius),
+                    [&s, finalZ](int wx, int wy) {
+                        return !s.IsBlockedAt(wx, wy, finalZ);
+                    },
+                    &foundX, &foundY)) {
+                finalX = foundX;
+                finalY = foundY;
+                debugPlacement = true;
+            } else {
+                ZL_WARN("sim",
+                        "world.debugPlayerX/Y={},{} 附近无可站立格，保持原点",
+                        debugX, debugY);
+            }
+        }
+        if (s.options.config != nullptr &&
+            s.options.config->Has("world.debugPathGoalX") &&
+            s.options.config->Has("world.debugPathGoalY")) {
+            entt::registry& registry = s.ecs->Registry();
+            if (auto* request = registry.try_get<ecs::PathRequest>(s.player);
+                request != nullptr) {
+                request->goalX =
+                    s.options.config->Get<int>("world.debugPathGoalX", finalX);
+                request->goalY =
+                    s.options.config->Get<int>("world.debugPathGoalY", finalY);
+                request->goalZ = s.options.config->Get<int>(
+                    "world.debugPathGoalZ", finalZ);
+                request->newRequest = true;
+                ZL_INFO("sim", "调试寻路目标：({},{},z{})",
+                        request->goalX, request->goalY, request->goalZ);
+            }
+        }
+        if (debugPlacement) {
+            entt::registry& registry = s.ecs->Registry();
+            if (auto* position = registry.try_get<ecs::Position>(s.player);
+                position != nullptr) {
+                position->x = static_cast<float>(finalX) + 0.5f;
+                position->y = static_cast<float>(finalY) + 0.5f;
+                position->z = finalZ;
+            }
+            if (auto* rigid = registry.try_get<ecs::RigidBody>(s.player);
+                rigid != nullptr && rigid->body != nullptr) {
+                s.physics->TeleportBody(rigid->body, static_cast<float>(finalX) + 0.5f,
+                                        static_cast<float>(finalY) + 0.5f, finalZ);
+            }
+            ZL_INFO("sim", "玩家调试落位：z={}，格 ({}, {})", finalZ, finalX, finalY);
+        }
+        s.focus = glm::vec2(static_cast<float>(finalX) + 0.5f,
+                            static_cast<float>(finalY) + 0.5f);
         const int radius =
             std::max(std::abs(spawnX - targetGridX), std::abs(spawnY - targetGridY));
-        ZL_INFO("sim", "玩家生成：格 ({}, {})（目标 ({}, {})，搜索半径 {}）", spawnX, spawnY,
-                targetGridX, targetGridY, radius);
+        ZL_INFO("sim", "玩家生成：格 ({}, {})，z={}（目标 ({}, {})，搜索半径 {}）", finalX,
+                finalY, finalZ, targetGridX, targetGridY, radius);
     }
     return s.player;
 }
@@ -3815,6 +4214,45 @@ void WorldSimulation::SpawnDemoPopulation() {
     const auto stats = s.virtualHordes.GetStats(70.0f, 18.0f);
     ZL_INFO("sim", "虚拟群落种子：{} 群 / {} 只（最近 {:.0f} 格）", stats.hordes,
             stats.zombies, stats.nearestDist);
+}
+
+void WorldSimulation::EnsureVerticalCombatPoints() {
+    Impl& s = *m_impl;
+    if (!s.initialized || s.ecs == nullptr || s.world == nullptr ||
+        !s.basementEnabled || s.chunks == nullptr ||
+        s.chunks->Map().verticalLinks.size() < 2u) {
+        return;
+    }
+    if (s.verticalCombatSpawned) {
+        return;
+    }
+    constexpr struct {
+        float x;
+        float y;
+        int z;
+    } kGarrison[] = {
+        {74.5f, 25.5f, 0},
+        {69.5f, 25.5f, 1},
+        {74.5f, 25.5f, -1},
+    };
+    for (const auto& point : kGarrison) {
+        const int gx = static_cast<int>(std::floor(point.x));
+        const int gy = static_cast<int>(std::floor(point.y));
+        if (!HasStandableFloor(*s.world, gx, gy, point.z) ||
+            IsSquareBlocked(*s.world, gx, gy, point.z)) {
+            return;
+        }
+    }
+    int spawned = 0;
+    for (const auto& point : kGarrison) {
+        if (SpawnZombieOnFloorAt(point.x, point.y, point.z) != entt::null) {
+            ++spawned;
+        }
+    }
+    if (spawned == 3) {
+        s.verticalCombatSpawned = true;
+        ZL_INFO("sim", "多层室内战斗点：3 个（z=0/z=1/z=-1）");
+    }
 }
 
 bool WorldSimulation::LoadSave(const std::string& saveId, std::string* error) {
@@ -4007,6 +4445,14 @@ world::World& WorldSimulation::World() {
 
 world::ChunkManager& WorldSimulation::Chunks() {
     return *m_impl->chunks;
+}
+
+VerticalLinkRegistry* WorldSimulation::VerticalLinks() {
+    return m_impl->verticalLinks.get();
+}
+
+const VerticalLinkRegistry* WorldSimulation::VerticalLinks() const {
+    return m_impl->verticalLinks.get();
 }
 
 physics::PhysicsWorld& WorldSimulation::Physics() {

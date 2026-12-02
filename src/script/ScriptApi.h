@@ -483,6 +483,7 @@ public:
 
     // ---- World ----
     bool IsPassable(int gx, int gy) const;  // z=0 地面层；未加载 chunk = 不可通行
+    bool IsPassable(int gx, int gy, int z) const;  // 指定楼层；非法 z = 不可通行
     bool GetSquare(int gx, int gy, int z, ScriptSquare& out) const;
     bool SpawnItem(const std::string& defId, float x, float y, int z) const;
     bool EmitSound(float x, float y, float radius,

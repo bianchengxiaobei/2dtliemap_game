@@ -1,9 +1,14 @@
 #include "world/MapLoader.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
+#include <set>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -47,6 +52,37 @@ bool ReadIntInRange(const nlohmann::json& node, const char* key, int lo, int hi,
     }
     *out = static_cast<T>(value);
     return true;
+}
+
+bool ReadFloatInRange(const nlohmann::json& node, const char* key, float lo, float hi,
+                      float* out) {
+    if (!node.contains(key) || !node[key].is_number()) {
+        return false;
+    }
+    const double value = node[key].get<double>();
+    if (!std::isfinite(value) || value < lo || value > hi) {
+        return false;
+    }
+    *out = static_cast<float>(value);
+    return true;
+}
+
+bool ReadVerticalLinkEndpoint(const nlohmann::json& node, const char* key,
+                              VerticalLinkEndpoint* out) {
+    if (!node.contains(key) || !node[key].is_object()) {
+        return false;
+    }
+    const nlohmann::json& endpoint = node[key];
+    return ReadIntInRange(endpoint, "x", std::numeric_limits<int>::min(),
+                          std::numeric_limits<int>::max(), &out->x) &&
+           ReadIntInRange(endpoint, "y", std::numeric_limits<int>::min(),
+                          std::numeric_limits<int>::max(), &out->y) &&
+           ReadIntInRange(endpoint, "z", core::kMinZ, core::kMaxZ - 1, &out->z);
+}
+
+std::string EndpointKey(const VerticalLinkEndpoint& endpoint) {
+    return std::to_string(endpoint.x) + "," + std::to_string(endpoint.y) + "," +
+           std::to_string(endpoint.z);
 }
 
 }  // namespace
@@ -108,6 +144,150 @@ bool MapLoader::LoadMeta(const std::string& mapDir, Meta* meta, std::string* err
                 continue;
             }
             result.legend[key[0]] = value.get<std::string>();
+        }
+    }
+
+    if (doc.contains("verticalLinks")) {
+        const auto disable = [&](const std::string& reason) {
+            ++result.rejectedVerticalLinks;
+            ++result.rejectedVerticalLinkReasons[reason];
+        };
+        if (!doc["verticalLinks"].is_array()) {
+            disable("not_array");
+            ZL_WARN(kLogModule, "verticalLinks 必须是数组，已禁用全部: {}", path);
+        } else {
+            const VerticalLinkBounds linkBounds = VerticalLinkBoundsForChunks(
+                result.chunkX0, result.chunkY0, result.chunksX, result.chunksY);
+            std::set<std::string> ids;
+            std::set<std::string> endpointPairs;
+            std::set<std::string> endpointFacingKeys;
+
+            for (std::size_t i = 0; i < doc["verticalLinks"].size(); ++i) {
+                const nlohmann::json& node = doc["verticalLinks"][i];
+                std::string reason;
+                if (!node.is_object()) {
+                    disable("not_object");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] 不是对象，已禁用: {}", i, path);
+                    continue;
+                }
+
+                VerticalLink link;
+                if (!node.contains("id") || !node["id"].is_string()) {
+                    disable("missing_id");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] 缺少字符串 id，已禁用: {}", i, path);
+                    continue;
+                }
+                link.id = node["id"].get<std::string>();
+                if (!node.contains("kind") || !node["kind"].is_string() ||
+                    node["kind"].get<std::string>() != "stairs") {
+                    disable("kind");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] kind 非法（只支持 stairs），已禁用: {}", i,
+                            path);
+                    continue;
+                }
+                if (!node.contains("facing") || !node["facing"].is_string()) {
+                    disable("facing");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] 缺少 facing，已禁用: {}", i, path);
+                    continue;
+                }
+                const std::optional<VerticalLinkFacing> facing =
+                    ParseVerticalLinkFacing(node["facing"].get<std::string>());
+                if (!facing) {
+                    disable("facing");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] facing 非法，已禁用: {}", i, path);
+                    continue;
+                }
+                link.facing = *facing;
+
+                if (!ReadVerticalLinkEndpoint(node, "from", &link.from) ||
+                    !ReadVerticalLinkEndpoint(node, "to", &link.to)) {
+                    disable("endpoint");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] from/to 非法，已禁用: {}", i, path);
+                    continue;
+                }
+
+                if (!ValidateVerticalLink(link, linkBounds, &reason)) {
+                    disable(reason);
+                    ZL_WARN(kLogModule, "verticalLinks[{}] {} 非法（{}），已禁用: {}", i, link.id,
+                            reason, path);
+                    continue;
+                }
+
+                if (ids.find(link.id) != ids.end()) {
+                    disable("duplicate_id");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] id 重复（{}），已禁用: {}", i, link.id,
+                            path);
+                    continue;
+                }
+
+                const std::string fromKey = EndpointKey(link.from);
+                const std::string toKey = EndpointKey(link.to);
+                const std::string pairKey =
+                    std::min(fromKey, toKey) + "|" + std::max(fromKey, toKey);
+                if (endpointPairs.find(pairKey) != endpointPairs.end()) {
+                    disable("duplicate_endpoints");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] 两端重复（{}），已禁用: {}", i, link.id,
+                            path);
+                    continue;
+                }
+                const std::string facingKey = std::string(ToString(link.facing));
+                if (endpointFacingKeys.find(fromKey + "|" + facingKey) !=
+                        endpointFacingKeys.end() ||
+                    endpointFacingKeys.find(toKey + "|" + facingKey) !=
+                        endpointFacingKeys.end()) {
+                    disable("duplicate_facing");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] 同一格同向重复（{}），已禁用: {}", i,
+                            link.id, path);
+                    continue;
+                }
+
+                if (node.contains("triggerRadius") &&
+                    !ReadFloatInRange(node, "triggerRadius",
+                                      kVerticalLinkMinTriggerRadius,
+                                      kVerticalLinkMaxTriggerRadius,
+                                      &link.triggerRadius)) {
+                    disable("trigger_radius");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] triggerRadius 非法，已禁用: {}", i,
+                            path);
+                    continue;
+                }
+                if (node.contains("cost") &&
+                    !ReadFloatInRange(node, "cost", kVerticalLinkMinCost,
+                                      kVerticalLinkMaxCost, &link.cost)) {
+                    disable("cost");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] cost 非法，已禁用: {}", i, path);
+                    continue;
+                }
+                if (node.contains("durationSeconds") &&
+                    !ReadFloatInRange(node, "durationSeconds",
+                                      kVerticalLinkMinDurationSeconds,
+                                      kVerticalLinkMaxDurationSeconds,
+                                      &link.durationSeconds)) {
+                    disable("duration");
+                    ZL_WARN(kLogModule, "verticalLinks[{}] durationSeconds 非法，已禁用: {}", i,
+                            path);
+                    continue;
+                }
+
+                ids.insert(link.id);
+                endpointPairs.insert(pairKey);
+                endpointFacingKeys.insert(fromKey + "|" + facingKey);
+                endpointFacingKeys.insert(toKey + "|" + facingKey);
+                result.verticalLinks.push_back(std::move(link));
+            }
+        }
+
+        if (!result.verticalLinks.empty() || result.rejectedVerticalLinks > 0) {
+            std::string reasons;
+            for (const auto& [reason, count] : result.rejectedVerticalLinkReasons) {
+                if (!reasons.empty()) {
+                    reasons += ", ";
+                }
+                reasons += reason + "=" + std::to_string(count);
+            }
+            ZL_INFO(kLogModule, "verticalLinks：{} 条有效，{} 条禁用{}", result.verticalLinks.size(),
+                    result.rejectedVerticalLinks,
+                    reasons.empty() ? std::string() : "（" + reasons + "）");
         }
     }
 
@@ -225,7 +405,7 @@ bool MapLoader::LoadChunk(const Meta& meta, int chunkX, int chunkY, ChunkData* o
             }
             int z = 0;
             if (node.contains("z") &&
-                !ReadIntInRange(node, "z", 0, core::kMaxZ - 1, &z)) {
+                !ReadIntInRange(node, "z", core::kMinZ, core::kMaxZ - 1, &z)) {
                 ZL_WARN(kLogModule, "objects 条目 z 非法已跳过: {}", path);
                 continue;
             }
@@ -286,7 +466,8 @@ bool MapLoader::LoadChunk(const Meta& meta, int chunkX, int chunkY, ChunkData* o
                 continue;
             }
             int z = 0;
-            if (node.contains("z") && !ReadIntInRange(node, "z", 0, core::kMaxZ - 1, &z)) {
+            if (node.contains("z") &&
+                !ReadIntInRange(node, "z", core::kMinZ, core::kMaxZ - 1, &z)) {
                 ZL_WARN(kLogModule, "rooms 条目 z 非法已跳过: {}", path);
                 continue;
             }

@@ -84,7 +84,7 @@ inline bool RoomInSet(int roomId, const std::vector<int>& rooms) {
 //   - 或该格有墙，且自身/8 邻格接触集合内房间，同时满足距离与视线。
 inline bool IsCutawaySquareTarget(const CutawayProbe& probe, const std::vector<int>& rooms,
                                   const CutawayRules& rules) {
-    if (rooms.empty() || probe.key.z < 0) {
+    if (rooms.empty()) {
         return false;
     }
     if (RoomInSet(probe.roomId, rooms)) {

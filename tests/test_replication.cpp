@@ -513,6 +513,7 @@ TEST_CASE("M13-T10 Replication：装备、动作、投射物与瞬时特") {
     entt::registry& ecsRegistry = world.Registry();
 
     ecsRegistry.get<ecs::Equipment>(actors.player).slots[0]->condition = 0.25f;
+    ecsRegistry.get<ecs::Equipment>(actors.player).slots[0]->loadedAmmo = 1;
     ecs::ActionState& action = ecsRegistry.get<ecs::ActionState>(actors.player);
     action.action = ecs::ActorAction::Attacking;
     action.elapsed = 0.1f;
@@ -551,6 +552,7 @@ TEST_CASE("M13-T10 Replication：装备、动作、投射物与瞬时特") {
     REQUIRE(player->hasEquipment);
     REQUIRE(player->equipment[0].has_value());
     CHECK(player->equipment[0]->condition == doctest::Approx(0.25f));
+    CHECK(player->equipment[0]->loadedAmmo == 1);
     REQUIRE(player->hasAction);
     CHECK(player->action.action == ecs::ActorAction::Attacking);
     CHECK(player->anim.clip == ecs::AnimClip::Attack);  // clip 不进协议，客户端按动作推

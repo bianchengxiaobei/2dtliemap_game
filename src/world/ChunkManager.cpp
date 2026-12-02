@@ -489,6 +489,9 @@ void ChunkManager::HandleFinished(const std::shared_ptr<LoadJob>& job) {
     }
 
     if (InRange(job->chunkX, job->chunkY) && chunk != nullptr) {
+        if (!m_basementEnabled) {
+            RemoveBasementContent(job->data);
+        }
         ApplyChunkData(job->data, *chunk);
         // M10-T2：母地图基线必须在应用存档 diff 之前捕获（diff 之后由存档系统叠加）。
         chunk->CaptureBaseline();

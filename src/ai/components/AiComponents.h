@@ -21,6 +21,7 @@ enum class PathStatus : std::uint8_t {
 struct Waypoint {
     float x = 0.0f;
     float y = 0.0f;
+    int z = 0;
 };
 
 // 寻路请求：外部（点击/AI）只写 goalX/goalY + newRequest=true；
@@ -28,6 +29,7 @@ struct Waypoint {
 struct PathRequest {
     int goalX = 0;
     int goalY = 0;
+    int goalZ = 0;
     bool newRequest = false;    // 置 true 发起（或重发）请求
     std::uint64_t queryId = 0;  // 当前在途查询（0 = 无）
     PathStatus state = PathStatus::None;
@@ -44,6 +46,7 @@ struct PathFollow {
     float anchorX = 0.0f;   // 上次采样位置（每 stuckWindow 更新）
     float anchorY = 0.0f;
     float stuckTimer = 0.0f;  // 距上次采样的累计时间
+    float verticalWaitTimer = 0.0f;  // M38-T5：等待跨层过渡的上限
 };
 
 // M5-T2：僵尸 AI 状态。AiSystem 用一张集中转移表消费；目标/最后已知位置由感知
@@ -77,6 +80,7 @@ struct PerceptionState {
     float alertness = 0.0f;
     float lastKnownX = 0.0f;
     float lastKnownY = 0.0f;
+    int lastKnownZ = 0;
     float sinceSeen = 1000.0f;
     float sinceHeard = 1000.0f;
 };

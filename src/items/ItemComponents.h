@@ -15,7 +15,7 @@ struct ItemInstance {
     std::string defId;       // 引用 ItemDef.id（空 = 无效实例）
     int count = 1;           // 堆叠数量（1 ~ ItemDef.maxStack）
     float condition = 1.0f;  // 状态/耐久 [0,1]（武器磨损接后续；拾取/丢弃原样携带）
-    int loadedAmmo = 0;      // M23-F1-T2：枪械已装填弹药；0=空，非远程物品忽略
+    int loadedAmmo = 0;      // 枪械装填数；M37-T3 光源复用为 0=关/1=开
 
     bool Valid() const {
         return !defId.empty() && count > 0 && loadedAmmo >= 0;
@@ -44,7 +44,7 @@ struct PlayerStorage {
 
 // M6-T2：装备槽（M6 最小集；扩展 = 加枚举值 + SlotAccepts 规则 + 渲染挂点）
 enum class EquipSlot : std::uint8_t {
-    PrimaryHand = 0,  // 主手（仅武器）
+    PrimaryHand = 0,  // 主手（武器/手持光源）
     Body = 1,         // 躯干（仅衣物）
 };
 inline constexpr std::size_t kEquipSlotCount = 2;

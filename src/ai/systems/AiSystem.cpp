@@ -104,7 +104,7 @@ void AiSystem::Update(ecs::EcsWorld& world, float dt) {
                 return;
             }
             m_players.push_back(PlayerTarget{world.IdOf(player).id, position.x,
-                                             position.y});
+                                             position.y, position.z});
         });
 
     registry.view<AiState, ecs::Position>().each(
@@ -186,6 +186,7 @@ void AiSystem::Update(ecs::EcsWorld& world, float dt) {
                     ai.targetId = best.id;
                     perception->lastKnownX = best.x;
                     perception->lastKnownY = best.y;
+                    perception->lastKnownZ = best.z;
                     perception->alertness = 1.0f;
                 } else {
                     ai.targetId = 0;
@@ -197,16 +198,19 @@ void AiSystem::Update(ecs::EcsWorld& world, float dt) {
 
             // —— facts：每 tick 计算一次，转移判定只读 ——
             // lastKnown（LastKnownPos）由感知维护：看见 = 玩家位置；听见 = 声源位置
-            const float lastKnownX = assaulting
-                                         ? assault->x
-                                         : (perception != nullptr
-                                                ? perception->lastKnownX
-                                                : position.x);
-            const float lastKnownY = assaulting
-                                         ? assault->y
-                                         : (perception != nullptr
-                                                ? perception->lastKnownY
-                                                : position.y);
+            const int lastKnownZ = assaulting
+                                       ? position.z
+                                       : (perception != nullptr
+                                              ? perception->lastKnownZ
+                                              : position.z);
+            const float lastKnownX =
+                assaulting ? assault->x
+                           : (perception != nullptr ? perception->lastKnownX
+                                                    : position.x);
+            const float lastKnownY =
+                assaulting ? assault->y
+                           : (perception != nullptr ? perception->lastKnownY
+                                                    : position.y);
             const bool heardRecently =
                 perception != nullptr && perception->sinceHeard < kHearReactSeconds;
             const bool dead = health != nullptr && health->current <= 0.0f;
@@ -219,7 +223,7 @@ void AiSystem::Update(ecs::EcsWorld& world, float dt) {
                 const ecs::Entity target = world.FindById(ai.targetId);
                 if (target != ecs::EcsWorld::kNull) {
                     if (const auto* tp = registry.try_get<ecs::Position>(target)) {
-                        targetVisible = true;
+                        targetVisible = tp->z == position.z;
                         targetX = tp->x;
                         targetY = tp->y;
                     }
@@ -274,12 +278,14 @@ void AiSystem::Update(ecs::EcsWorld& world, float dt) {
                             DistSq(static_cast<float>(request->goalX) + 0.5f,
                                    static_cast<float>(request->goalY) + 0.5f, lastKnownX,
                                    lastKnownY) >
-                                kChaseGoalTolerance * kChaseGoalTolerance;
+                                kChaseGoalTolerance * kChaseGoalTolerance ||
+                            request->goalZ != lastKnownZ;
                         const bool pendingRepath =
                             request != nullptr && request->state == ecs::PathStatus::Pending;
                         if (request != nullptr && !pendingRepath &&
                             (goalStale || (!pathBusy && ai.actionTimer <= 0.0f))) {
-                            RequestPathTo(world, e, lastKnownX, lastKnownY);
+                            RequestPathTo(world, e, lastKnownX, lastKnownY,
+                                          lastKnownZ);
                             ai.actionTimer = kChaseRepathSeconds;
                         }
                     }
@@ -298,7 +304,7 @@ void AiSystem::Update(ecs::EcsWorld& world, float dt) {
                         const float radius =
                             1.0f + Rand01(id, m_tick ^ 0x51633E2Du) * kSearchRadius;
                         RequestPathTo(world, e, lastKnownX + std::cos(angle) * radius,
-                                      lastKnownY + std::sin(angle) * radius);
+                                      lastKnownY + std::sin(angle) * radius, lastKnownZ);
                         ai.actionTimer = kSearchRetargetSeconds;
                     }
                     break;
@@ -396,7 +402,7 @@ void AiSystem::EnterState(ecs::EcsWorld& world, ecs::Entity e, AiState& ai, AiSt
                 kWanderMinRadius + Rand01(stableId, m_tick ^ 0x2545F491u) *
                                        (kWanderMaxRadius - kWanderMinRadius);
             if (!RequestPathTo(world, e, px + std::cos(angle) * radius,
-                               py + std::sin(angle) * radius)) {
+                               py + std::sin(angle) * radius, PositionZ(world, e))) {
                 EnterState(world, e, ai, AiStatus::Idle, px, py);  // 挑不到 → 回 Idle 重新计时
             }
             break;
@@ -404,14 +410,16 @@ void AiSystem::EnterState(ecs::EcsWorld& world, ecs::Entity e, AiState& ai, AiSt
         case AiStatus::Chase: {
             const auto* percep = world.Registry().try_get<ecs::PerceptionState>(e);
             RequestPathTo(world, e, percep != nullptr ? percep->lastKnownX : px,
-                          percep != nullptr ? percep->lastKnownY : py);
+                          percep != nullptr ? percep->lastKnownY : py,
+                          percep != nullptr ? percep->lastKnownZ : PositionZ(world, e));
             ai.actionTimer = kChaseRepathSeconds;
             break;
         }
         case AiStatus::SearchLastKnown: {
             const auto* percep = world.Registry().try_get<ecs::PerceptionState>(e);
             RequestPathTo(world, e, percep != nullptr ? percep->lastKnownX : px,
-                          percep != nullptr ? percep->lastKnownY : py);
+                          percep != nullptr ? percep->lastKnownY : py,
+                          percep != nullptr ? percep->lastKnownZ : PositionZ(world, e));
             ai.actionTimer = kSearchRetargetSeconds;
             break;
         }
@@ -425,24 +433,51 @@ void AiSystem::EnterState(ecs::EcsWorld& world, ecs::Entity e, AiState& ai, AiSt
     }
 }
 
-bool AiSystem::RequestPathTo(ecs::EcsWorld& world, ecs::Entity e, float tx, float ty) {
+int AiSystem::PositionZ(ecs::EcsWorld& world, ecs::Entity e) const {
+    if (const auto* position = world.Registry().try_get<ecs::Position>(e);
+        position != nullptr && core::IsValidZ(position->z)) {
+        return position->z;
+    }
+    return 0;
+}
+
+bool AiSystem::RequestPathTo(ecs::EcsWorld& world, ecs::Entity e, float tx, float ty,
+                             int tz) {
     auto* request = world.Registry().try_get<ecs::PathRequest>(e);
-    if (request == nullptr || !m_walkable) {
+    if (request == nullptr) {
         return false;
     }
+    const int z = core::IsValidZ(tz) ? tz : PositionZ(world, e);
     int gx = static_cast<int>(std::floor(tx));
     int gy = static_cast<int>(std::floor(ty));
-    if (!m_walkable(gx, gy)) {
-        int nearX = 0;
-        int nearY = 0;
-        if (!FindNearestWalkable(gx, gy, kWanderSnapRadius, m_walkable, &nearX, &nearY)) {
-            return false;
+    if (m_walkable3d) {
+        if (!m_walkable3d(gx, gy, z)) {
+            int nearX = 0;
+            int nearY = 0;
+            if (!FindNearestWalkable3D(gx, gy, z, kWanderSnapRadius, m_walkable3d,
+                                       &nearX, &nearY)) {
+                return false;
+            }
+            gx = nearX;
+            gy = nearY;
         }
-        gx = nearX;
-        gy = nearY;
+    } else if (m_walkable) {
+        if (!m_walkable(gx, gy)) {
+            int nearX = 0;
+            int nearY = 0;
+            if (!FindNearestWalkable(gx, gy, kWanderSnapRadius, m_walkable, &nearX,
+                                     &nearY)) {
+                return false;
+            }
+            gx = nearX;
+            gy = nearY;
+        }
+    } else {
+        return false;
     }
     request->goalX = gx;
     request->goalY = gy;
+    request->goalZ = z;
     request->newRequest = true;
     return true;
 }

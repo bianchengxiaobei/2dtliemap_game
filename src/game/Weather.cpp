@@ -9,12 +9,18 @@ namespace {
 
 struct WeatherProfile {
     WeatherKind kind = WeatherKind::Clear;
+    bool thunderStorm = false;
     float ambientC = 24.0f;
     float rainIntensity = 0.0f;
     float wetnessIntensity = 0.0f;
     float fogDensity = 0.0f;
     float sightScale = 1.0f;
     float moveScale = 1.0f;
+    float fogColorR = 0.886f;
+    float fogColorG = 0.918f;
+    float fogColorB = 0.945f;
+    float windAngleRadians = 0.0f;
+    float windIntensity = 0.15f;
 };
 
 float Clamp01(float value) {
@@ -36,6 +42,17 @@ float UnitFromHash(std::uint64_t value) {
     constexpr double kInv = 1.0 / 9007199254740992.0;  // 2^53
     return static_cast<float>(
         static_cast<double>(Mix(value) >> 11u) * kInv);
+}
+
+bool ThunderStormForBlock(const WeatherParams& params, std::uint64_t block) {
+    const float chance = Clamp01(params.thunderStormChance);
+    if (!(chance > 0.0f)) {
+        return false;
+    }
+    const float roll = UnitFromHash(
+        static_cast<std::uint64_t>(params.seed) ^
+        Mix(block * 0xD1B54A32D192ED03ull) ^ 0x9E3779B97F4A7C15ull);
+    return roll < chance;
 }
 
 WeatherKind PickKind(const WeatherParams& params, std::uint64_t block) {
@@ -76,6 +93,11 @@ WeatherProfile ProfileFor(const WeatherParams& params, WeatherKind kind) {
             profile.fogDensity = 0.12f;
             profile.sightScale = Clamp01(params.rainSightScale);
             profile.moveScale = Clamp01(params.rainMoveScale);
+            profile.fogColorR = 0.68f;
+            profile.fogColorG = 0.74f;
+            profile.fogColorB = 0.80f;
+            profile.windAngleRadians = 0.55f;
+            profile.windIntensity = 0.85f;
             break;
         case WeatherKind::Fog:
             profile.ambientC = params.fogTemperatureC;
@@ -83,6 +105,8 @@ WeatherProfile ProfileFor(const WeatherParams& params, WeatherKind kind) {
             profile.fogDensity = 0.85f;
             profile.sightScale = Clamp01(params.fogSightScale);
             profile.moveScale = Clamp01(params.fogMoveScale);
+            profile.windAngleRadians = -0.213f;
+            profile.windIntensity = 0.90f;
             break;
         case WeatherKind::ColdSnap:
             profile.ambientC = params.coldSnapTemperatureC;
@@ -90,6 +114,11 @@ WeatherProfile ProfileFor(const WeatherParams& params, WeatherKind kind) {
             profile.fogDensity = 0.06f;
             profile.sightScale = Clamp01(params.coldSnapSightScale);
             profile.moveScale = Clamp01(params.coldSnapMoveScale);
+            profile.fogColorR = 0.76f;
+            profile.fogColorG = 0.84f;
+            profile.fogColorB = 0.94f;
+            profile.windAngleRadians = -0.55f;
+            profile.windIntensity = 0.55f;
             break;
     }
     return profile;
@@ -99,7 +128,11 @@ WeatherProfile BlockProfile(const WeatherParams& params, std::uint64_t index) {
     if (index == 0) {
         return ProfileFor(params, WeatherKind::Clear);
     }
-    return ProfileFor(params, PickKind(params, index));
+    WeatherProfile profile = ProfileFor(params, PickKind(params, index));
+    if (profile.kind == WeatherKind::Rain) {
+        profile.thunderStorm = ThunderStormForBlock(params, index);
+    }
+    return profile;
 }
 
 float SmoothStep(float value) {
@@ -109,6 +142,17 @@ float SmoothStep(float value) {
 
 WeatherKind BlendKind(WeatherKind from, WeatherKind to, float blend) {
     return blend < 0.5f ? from : to;
+}
+
+constexpr float kPi = 3.14159265358979323846f;
+
+float NormalizeRadians(float angle) {
+    return std::remainder(angle, 2.0f * kPi);
+}
+
+float LerpAngle(float from, float to, float t) {
+    const float delta = std::remainder(to - from, 2.0f * kPi);
+    return NormalizeRadians(from + delta * Clamp01(t));
 }
 
 WeatherParams Sanitize(WeatherParams params) {
@@ -121,6 +165,7 @@ WeatherParams Sanitize(WeatherParams params) {
     params.rainWeight = ClampNonNegative(params.rainWeight);
     params.fogWeight = ClampNonNegative(params.fogWeight);
     params.coldSnapWeight = ClampNonNegative(params.coldSnapWeight);
+    params.thunderStormChance = Clamp01(params.thunderStormChance);
     params.nightTemperatureDropC =
         ClampNonNegative(params.nightTemperatureDropC);
     params.clearTemperatureC = std::clamp(params.clearTemperatureC, -40.0f, 55.0f);
@@ -158,6 +203,7 @@ WeatherState WeatherSystem::Sample(double totalGameMinutes, int hour) const {
     if (m_overrideUntil >= 0.0 && totalGameMinutes < m_overrideUntil) {
         const WeatherProfile profile = ProfileFor(m_params, m_overrideKind);
         state.kind = profile.kind;
+        state.thunderStorm = profile.thunderStorm;
         state.intensity = 1.0f;
         state.ambientC = profile.ambientC;
         state.rainIntensity = profile.rainIntensity;
@@ -165,6 +211,11 @@ WeatherState WeatherSystem::Sample(double totalGameMinutes, int hour) const {
         state.fogDensity = profile.fogDensity;
         state.sightScale = profile.sightScale;
         state.moveScale = profile.moveScale;
+        state.fogColorR = profile.fogColorR;
+        state.fogColorG = profile.fogColorG;
+        state.fogColorB = profile.fogColorB;
+        state.windAngleRadians = NormalizeRadians(profile.windAngleRadians);
+        state.windIntensity = profile.windIntensity;
         const int normalizedHour = std::clamp(hour, 0, 23);
         state.night = normalizedHour < 7 || normalizedHour >= 20;
         if (state.night) {
@@ -176,6 +227,10 @@ WeatherState WeatherSystem::Sample(double totalGameMinutes, int hour) const {
         state.fogDensity = Clamp01(state.fogDensity);
         state.sightScale = std::clamp(state.sightScale, 0.25f, 1.5f);
         state.moveScale = std::clamp(state.moveScale, 0.25f, 1.25f);
+        state.fogColorR = std::clamp(state.fogColorR, 0.0f, 1.0f);
+        state.fogColorG = std::clamp(state.fogColorG, 0.0f, 1.0f);
+        state.fogColorB = std::clamp(state.fogColorB, 0.0f, 1.0f);
+        state.windIntensity = Clamp01(state.windIntensity);
         return state;
     }
 
@@ -197,6 +252,9 @@ WeatherState WeatherSystem::Sample(double totalGameMinutes, int hour) const {
 
     state.kind =
         block > 0 ? BlendKind(previous.kind, current.kind, t) : current.kind;
+    const WeatherProfile& stormSource = t < 0.5f ? previous : current;
+    state.thunderStorm =
+        state.kind == WeatherKind::Rain && stormSource.thunderStorm;
     state.intensity = t;
     state.ambientC = previous.ambientC + (current.ambientC - previous.ambientC) * t;
     state.rainIntensity =
@@ -211,6 +269,17 @@ WeatherState WeatherSystem::Sample(double totalGameMinutes, int hour) const {
         previous.sightScale + (current.sightScale - previous.sightScale) * t;
     state.moveScale =
         previous.moveScale + (current.moveScale - previous.moveScale) * t;
+    state.fogColorR =
+        previous.fogColorR + (current.fogColorR - previous.fogColorR) * t;
+    state.fogColorG =
+        previous.fogColorG + (current.fogColorG - previous.fogColorG) * t;
+    state.fogColorB =
+        previous.fogColorB + (current.fogColorB - previous.fogColorB) * t;
+    state.windAngleRadians =
+        LerpAngle(previous.windAngleRadians, current.windAngleRadians, t);
+    state.windIntensity =
+        previous.windIntensity +
+        (current.windIntensity - previous.windIntensity) * t;
 
     const int normalizedHour = std::clamp(hour, 0, 23);
     state.night = normalizedHour < 7 || normalizedHour >= 20;
@@ -223,6 +292,10 @@ WeatherState WeatherSystem::Sample(double totalGameMinutes, int hour) const {
     state.fogDensity = Clamp01(state.fogDensity);
     state.sightScale = std::clamp(state.sightScale, 0.25f, 1.5f);
     state.moveScale = std::clamp(state.moveScale, 0.25f, 1.25f);
+    state.fogColorR = std::clamp(state.fogColorR, 0.0f, 1.0f);
+    state.fogColorG = std::clamp(state.fogColorG, 0.0f, 1.0f);
+    state.fogColorB = std::clamp(state.fogColorB, 0.0f, 1.0f);
+    state.windIntensity = Clamp01(state.windIntensity);
     return state;
 }
 

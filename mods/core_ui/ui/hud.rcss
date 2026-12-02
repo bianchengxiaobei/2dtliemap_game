@@ -385,6 +385,11 @@ body {
     color: #e5c97b;
 }
 
+.light-status {
+    margin-top: 2px;
+    color: #f2e2b0;
+}
+
 .forage-status {
     margin-top: 2px;
     color: #a7df9a;

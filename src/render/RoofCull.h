@@ -51,13 +51,14 @@ inline bool AnyCutawaySquareNear(const CutawaySquareMap& squares, int gx, int gy
 inline bool ShouldHideUpper(const DrawItem& item, const std::vector<int>& cutawayRooms,
                             const std::vector<BuildingInfo>& buildings,
                             const std::vector<int>& occluderBuildingIds, int playerBuildingId,
-                            const CutawaySquareMap& cutawaySquares, bool roofCull) {
-    if (item.z < 1) {
+                            const CutawaySquareMap& cutawaySquares, bool roofCull,
+                            int playerZ = 0) {
+    if (item.z <= playerZ) {
         return false;
     }
     const int gy = item.diag - item.gx;
     if (!roofCull) {
-        return SquareEnabled(cutawaySquares, item.gx, gy, 0);
+        return SquareEnabled(cutawaySquares, item.gx, gy, playerZ);
     }
     if (!item.isRoof) {
         return false;
@@ -82,7 +83,7 @@ inline bool ShouldHideUpper(const DrawItem& item, const std::vector<int>& cutawa
         }
         return false;
     }
-    return AnyCutawaySquareNear(cutawaySquares, item.gx, gy, 0, 1);
+    return AnyCutawaySquareNear(cutawaySquares, item.gx, gy, playerZ, 1);
 }
 
 }  // namespace zl::render

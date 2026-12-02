@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "ecs/components/PhysicsComponents.h"
+#include "game/EntityReplication.h"
 #include "game/VehicleComponents.h"
 #include "net/Command.h"
 #include "save/SaveManager.h"
@@ -82,6 +83,39 @@ struct ServerHostTestAccess {
                                               &error);
         }
         return false;
+    }
+
+    static void PlacePlayer(ServerHost& host, ecs::Entity player, float x,
+                            float y, int z) {
+        host.PlaceServerPlayer(player, x, y, z);
+    }
+
+    static bool PlaceStructure(ServerHost& host, ecs::Entity player,
+                               int wx, int wy, int buildIndex,
+                               std::string* error) {
+        ServerHost::SessionPlayer session;
+        session.playerStableId = host.Simulation().Ecs().IdOf(player).id;
+        session.spawned = true;
+        net::Command command;
+        command.type = net::CommandType::PlaceStructure;
+        command.playerStableId = session.playerStableId;
+        command.payload.x = static_cast<float>(wx);
+        command.payload.y = static_cast<float>(wy);
+        command.payload.index = buildIndex;
+        return host.PlaceStructure(player, session, command, error);
+    }
+
+    static bool ToggleDoor(ServerHost& host, ecs::Entity player, int wx, int wy,
+                           std::string* error) {
+        ServerHost::SessionPlayer session;
+        session.playerStableId = host.Simulation().Ecs().IdOf(player).id;
+        session.spawned = true;
+        net::Command command;
+        command.type = net::CommandType::ToggleDoor;
+        command.playerStableId = session.playerStableId;
+        command.payload.x = static_cast<float>(wx);
+        command.payload.y = static_cast<float>(wy);
+        return host.ToggleDoor(player, session, command, error);
     }
 
     static void SetActiveSaveId(ServerHost& host, std::string saveId) {

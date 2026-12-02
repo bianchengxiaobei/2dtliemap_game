@@ -27,7 +27,7 @@ bool Fail(std::string* error, std::string message) {
 
 bool ValidLocalCoords(int lx, int ly, int z) {
     return lx >= 0 && lx < core::kChunkSize && ly >= 0 &&
-           ly < core::kChunkSize && z >= 0 && z < core::kMaxZ;
+           ly < core::kChunkSize && core::IsValidZ(z);
 }
 
 bool ValidateSquare(const ChunkSquareDiff& square, std::size_t* totalObjects,
@@ -143,7 +143,7 @@ bool CaptureChunkDiff(const world::Chunk& chunk, ChunkDiff* out,
     ChunkDiff result;
     result.chunkX = chunk.ChunkX();
     result.chunkY = chunk.ChunkY();
-    for (int z = 0; z < core::kMaxZ; ++z) {
+    for (int z = core::kMinZ; z < core::kMaxZ; ++z) {
         for (int ly = 0; ly < core::kChunkSize; ++ly) {
             for (int lx = 0; lx < core::kChunkSize; ++lx) {
                 if (!chunk.IsSquareModified(lx, ly, z)) {

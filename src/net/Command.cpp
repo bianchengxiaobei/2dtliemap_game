@@ -128,6 +128,8 @@ const char* CommandTypeName(CommandType type) {
             return "SetStealth";
         case CommandType::ThrowItem:
             return "ThrowItem";
+        case CommandType::ToggleHeldLight:
+            return "ToggleHeldLight";
     }
     return "Unknown";
 }

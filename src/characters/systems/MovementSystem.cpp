@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <btBulletDynamicsCommon.h>
 
@@ -12,6 +13,10 @@
 #include "ecs/components/PhysicsComponents.h"
 
 namespace zl::characters {
+
+void MovementSystem::SetWalkableQuery(WalkableQuery query) {
+    m_walkable = std::move(query);
+}
 
 void MovementSystem::Update(ecs::EcsWorld& world, float dt) {
     entt::registry& registry = world.Registry();
@@ -55,6 +60,28 @@ void MovementSystem::Update(ecs::EcsWorld& world, float dt) {
                     velocity.y *= scale;
                 }
             }
+            // M38-T3：楼层边缘保护。目标格没有可站立地板时按轴停步，
+            // 避免角色只靠墙/碰撞体而走出楼板。未配置查询时行为不变。
+            if (m_walkable && dt > 0.0f &&
+                (velocity.x != 0.0f || velocity.y != 0.0f)) {
+                const int cellX = static_cast<int>(std::floor(position.x));
+                const int cellY = static_cast<int>(std::floor(position.y));
+                const int nextX =
+                    static_cast<int>(std::floor(position.x + velocity.x * dt));
+                const int nextY =
+                    static_cast<int>(std::floor(position.y + velocity.y * dt));
+                if (!m_walkable(nextX, nextY, position.z)) {
+                    const bool canMoveX = m_walkable(nextX, cellY, position.z);
+                    const bool canMoveY = m_walkable(cellX, nextY, position.z);
+                    if (!canMoveX) {
+                        velocity.x = 0.0f;
+                    }
+                    if (!canMoveY) {
+                        velocity.y = 0.0f;
+                    }
+                }
+            }
+
             const auto* rigid = registry.try_get<ecs::RigidBody>(e);
             if (rigid != nullptr && rigid->body != nullptr) {
                 // 物理实体：速度交给 Bullet（XY 平面；z 锁死不参与运动）

@@ -369,6 +369,7 @@ TEST_CASE("M9-T4 HUD 文档与游戏输入阻断") {
     CHECK(document->GetElementById("stealth-status") != nullptr);
     CHECK(document->GetElementById("stealth-prompt") != nullptr);
     CHECK(document->GetElementById("ranged-status") != nullptr);
+    CHECK(document->GetElementById("light-status") != nullptr);
     CHECK(document->GetElementById("forage-status") != nullptr);
     CHECK(document->GetElementById("fishing-status") != nullptr);
     CHECK(document->GetElementById("needs-status") != nullptr);
@@ -400,6 +401,7 @@ TEST_CASE("M9-T4 HUD 文档与游戏输入阻断") {
     CHECK(scriptDocument->GetElementById("stealth-status") != nullptr);
     CHECK(scriptDocument->GetElementById("stealth-prompt") != nullptr);
     CHECK(scriptDocument->GetElementById("ranged-status") != nullptr);
+    CHECK(scriptDocument->GetElementById("light-status") != nullptr);
     CHECK(scriptDocument->GetElementById("forage-status") != nullptr);
     CHECK(scriptDocument->GetElementById("fishing-status") != nullptr);
     CHECK(scriptDocument->GetElementById("wound-status") != nullptr);
@@ -851,12 +853,13 @@ TEST_CASE("P1 HUD 左侧状态堆叠与底部提示布局") {
                                     Rml::Vector2i(1920, 1080)};
     const char* hudPaths[] = {"assets/ui/hud.rml",
                               "mods/core_ui/ui/hud.rml"};
-    const char* statusIds[] = {"ranged-status", "trap-status", "forage-status",
+    const char* statusIds[] = {"ranged-status", "light-status", "trap-status", "forage-status",
                                "fishing-status", "needs-status",
                                "wound-status", "pain-status", "armor-status",
                                "infection-status", "weather-status"};
     const char* statusTexts[] = {
         "手枪 换弹中 42% · 3/8 · 备弹 9",
+        "手电筒 · 开 · 7:30 · 95%",
         "捕兽夹 · 4/4 次 · 已布防 · 冷却 1.2s/2.0s",
         "可觅食 · 森林（2.6 秒）",
         "可钓鱼 · 静水（需要 鱼饵）",
@@ -1409,7 +1412,7 @@ TEST_CASE("M9-T6/M14-T8 主菜单、暂停菜单、设置页与结算页") {
         {"MoveRight", "D"},   {"Attack", "SPACE"}, {"HeavyAttack", "LSHIFT"},
         {"Block", "LCTRL"},   {"Dodge", "Z"},    {"Pickup", "F"},
         {"Use", "E"},         {"Equip", "R"},    {"Drop", "G"},
-        {"Pause", "F1"},      {"Stealth", "N"},
+        {"Pause", "F1"},      {"Stealth", "N"},  {"HandheldLight", "U"},
     };
     for (const auto& binding : bindings) {
         settings.bindings.push_back(
@@ -1465,6 +1468,32 @@ TEST_CASE("M9-T6/M14-T8 主菜单、暂停菜单、设置页与结算页") {
     CHECK(settingsOffset.y >= 0.0f);
     CHECK(settingsOffset.x + settingsSize.x <= 1280.0f);
     CHECK(settingsOffset.y + settingsSize.y <= 720.0f);
+    Rml::Element* dodgeElement = document->GetElementById("bind-Dodge");
+    Rml::Element* handheldElement =
+        document->GetElementById("bind-HandheldLight");
+    Rml::Element* statusElement = document->GetElementById("settings-status");
+    Rml::Element* applyElement = document->GetElementById("settings-apply");
+    REQUIRE(dodgeElement != nullptr);
+    REQUIRE(handheldElement != nullptr);
+    REQUIRE(statusElement != nullptr);
+    REQUIRE(applyElement != nullptr);
+    const Rml::Vector2f dodgeOffset =
+        dodgeElement->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f dodgeSize =
+        dodgeElement->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::Vector2f handheldOffset =
+        handheldElement->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f handheldSize =
+        handheldElement->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::Vector2f statusOffset =
+        statusElement->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f statusSize =
+        statusElement->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::Vector2f applyOffset =
+        applyElement->GetAbsoluteOffset(Rml::BoxArea::Border);
+    CHECK(statusOffset.y >= dodgeOffset.y + dodgeSize.y);
+    CHECK(statusOffset.y >= handheldOffset.y + handheldSize.y);
+    CHECK(statusOffset.y + statusSize.y <= applyOffset.y);
 
     clickElement("bind-MoveUp");
     CHECK(panel.IsCapturingKey());
@@ -1478,7 +1507,7 @@ TEST_CASE("M9-T6/M14-T8 主菜单、暂停菜单、设置页与结算页") {
     CHECK(applied.musicVolume == 30);
     CHECK(applied.sfxVolume == 60);
     CHECK(applied.ambientVolume == 20);
-    REQUIRE(applied.bindings.size() == 14);
+    REQUIRE(applied.bindings.size() == 15);
     CHECK(applied.bindings[0].key == "Q");
     CHECK(applied.bindings[6].action == "Block");
     CHECK(applied.bindings[6].key == "LCTRL");
@@ -1486,6 +1515,8 @@ TEST_CASE("M9-T6/M14-T8 主菜单、暂停菜单、设置页与结算页") {
     CHECK(applied.bindings[7].key == "Z");
     CHECK(applied.bindings[13].action == "Stealth");
     CHECK(applied.bindings[13].key == "N");
+    CHECK(applied.bindings[14].action == "HandheldLight");
+    CHECK(applied.bindings[14].key == "U");
 
     clickElement("settings-back");
     CHECK(!panel.IsSettingsOpen());

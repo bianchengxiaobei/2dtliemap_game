@@ -25,7 +25,7 @@ const char* ToString(ChunkState state);
 //   Loading → Unloaded（解析失败/取消回退）
 bool IsChunkTransitionAllowed(ChunkState from, ChunkState to);
 
-// Chunk = 10×10 格 × kMaxZ 层的柱块（10×10×8 = 800 格），流式加载/卸载与存档单位。
+// Chunk = 10×10 格 × kFloorCount 层的柱块（M38-T9 起 10×10×9 = 900 格），流式加载/卸载与存档单位。
 // 内部布局 [z][ly][lx]：与渲染"逐层收集"的遍历顺序一致。
 class Chunk {
 public:
@@ -40,10 +40,10 @@ public:
     static int WorldOriginY(int chunkY) { return chunkY * core::kChunkSize; }
 
     static constexpr int Index(int lx, int ly, int z) {
-        return (z * core::kChunkSize + ly) * core::kChunkSize + lx;
+        return (core::FloorIndex(z) * core::kChunkSize + ly) * core::kChunkSize + lx;
     }
 
-    // 局部格坐标 lx/ly ∈ [0, kChunkSize)、z ∈ [0, kMaxZ)
+    // 局部格坐标 lx/ly ∈ [0, kChunkSize)、z ∈ [kMinZ, kMaxZ)
     // 非 const 访问视为“本 chunk 可能被修改”，设置 dirty；只读请用 const Chunk。
     GridSquare& Square(int lx, int ly, int z);
     const GridSquare& Square(int lx, int ly, int z) const;
@@ -58,6 +58,9 @@ public:
     void ClearDirty() { m_dirty = false; }
     bool IsSquareModified(int lx, int ly, int z) const;
 
+    // M38-T9 回退：清空整层内容并清除 mask 位；meta（ChunkData 过滤）后使用。
+    void ClearFloor(int z);
+
     ChunkState State() const { return m_state.load(std::memory_order_acquire); }
     // 非法迁移 ZL_ASSERT 拦截；进入 Unloaded 时自动清空全部格数据
     // （不变量：Unloaded ⇒ 无数据，卸载后的 chunk 对象可被复用池直接复用）
@@ -68,10 +71,10 @@ public:
 
     static constexpr int kSquareCount = core::kSquaresPerChunkAllZ;
 
-    std::uint8_t NonEmptyZMask() const { return m_nonEmptyZMask; }
+    std::uint16_t NonEmptyZMask() const { return m_nonEmptyZMask; }
     void MarkZUsed(int z) {
-        if (z >= 0 && z < core::kMaxZ) {
-            m_nonEmptyZMask |= static_cast<std::uint8_t>(1u << z);
+        if (core::IsValidZ(z)) {
+            m_nonEmptyZMask |= core::FloorMaskBit(z);
         }
     }
 
@@ -83,7 +86,7 @@ private:
     int m_chunkX = 0;
     int m_chunkY = 0;
     std::atomic<ChunkState> m_state{ChunkState::Unloaded};  // 跨线程观察（T4）
-    std::uint8_t m_nonEmptyZMask = 0;
+    std::uint16_t m_nonEmptyZMask = 0;
     bool m_hasBaseline = false;
     bool m_dirty = false;
 };

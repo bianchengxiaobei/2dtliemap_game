@@ -757,3 +757,23 @@ TEST_CASE("M35-F2-T2：OnDamage 回调覆盖轻击/格挡/闪避/火焰与致死
     CHECK(applied[3].remainingHp == doctest::Approx(0.0f));
     CHECK(applied[3].lethal);
 }
+
+TEST_CASE("M38-T6 CombatSystem 近战只结算同层目标") {
+    EcsWorld world;
+    const ecs::Entity attacker = AddActor(world, 0.0f, 0.0f);
+    const ecs::Entity target = AddActor(world, 0.5f, 0.0f);
+
+    auto& targetPosition = world.Registry().get<Position>(target);
+    targetPosition.z = 1;
+    world.Registry().emplace<AttackIntent>(attacker, MakeIntent());
+    CombatSystem combat;
+    combat.Update(world, kDt);
+    CHECK(world.Registry().get<Health>(target).current ==
+          doctest::Approx(100.0f));
+
+    targetPosition.z = 0;
+    world.Registry().emplace_or_replace<AttackIntent>(attacker, MakeIntent());
+    combat.Update(world, kDt);
+    CHECK(world.Registry().get<Health>(target).current ==
+          doctest::Approx(90.0f));
+}

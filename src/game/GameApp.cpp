@@ -75,6 +75,7 @@ constexpr std::pair<const char*, const char*> kDefaultBindings[] = {
     {"MissionAbandon", "K"}, // M19-F3：放弃当前焦点任务
     {"Vehicle", "ENTER"},
     {"Headlights", "L"},     // M25-T4-V2：驾驶时切换车灯
+    {"HandheldLight", "U"},  // M37-T3：步行切换主手手电/提灯
     {"QuickSave", "F12"},    // M10-T5：快速存档
     {"MoveUp", "W"},         {"MoveDown", "S"},     {"MoveLeft", "A"},
     {"MoveRight", "D"},
@@ -609,6 +610,7 @@ bool GameApp::Init(int argc, char** argv) {
         m_ctx.simulation = m_simulation.get();
         m_ctx.world = &m_simulation->World();
         m_ctx.chunkManager = &m_simulation->Chunks();
+        m_ctx.verticalLinks = m_simulation->VerticalLinks();
         m_ctx.worldGraph = m_simulation->Graph();
         m_ctx.physics = &m_simulation->Physics();
         m_ctx.pathfinding = m_simulation->Pathfinding();

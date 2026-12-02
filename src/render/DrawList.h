@@ -22,6 +22,8 @@ struct DrawItem {
     uint32_t color = 0xffffffff;
     int stage = 0;  // 0=地面批，1=对象批
     int z = 0;
+    int floorRelative = 0;
+    bool currentFloor = false;
     int diag = 0;  // x + y（画家序主轴）
     int gx = 0;
     int layer = 0;            // 同格绘制层序（世界层 0..kSquareLayerCount-1，实体在更上层）

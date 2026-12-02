@@ -72,6 +72,7 @@ class AnimalSystem;
 class FireRegistry;
 class FireSystem;
 class RegionEventDirector;
+class VerticalLinkRegistry;
 class WorldEventDirector;
 class SettlementNpcSystem;
 struct CompanionConfig;
@@ -156,6 +157,8 @@ public:
     // for spawn/AI systems; every focus contributes to chunks and region phases.
     void SetFocuses(const std::vector<glm::vec2>& focuses);
     glm::vec2 Focus() const;
+    // M38-T9：vertical.basement 运行时开关，供服务器校验负 z 落点。
+    bool BasementEnabled() const;
 
     // chunk 娴佸紡鍔犺浇锛歎pdate 娲惧彂璇锋眰锛孭rocessResults 鍦ㄤ富绾跨▼鎸傛帴/鍗歌浇銆?
     void Stream();
@@ -241,7 +244,7 @@ public:
     // M13-T8锛氭浜″悗鍦ㄦ寚瀹氬嚭鐢熺偣闄勮繎澶嶆椿锛沜hunk 鏈氨缁?浣嶇疆涓嶅彲鐢ㄦ椂杩斿洖 null 渚涜皟鐢ㄦ柟閲嶈瘯銆?
     ecs::Entity RespawnNetworkPlayer(const save::SavedEntity& snapshot, float targetX,
                                      float targetY, int searchRadius, bool resetHealth,
-                                     std::string* error = nullptr);
+                                     std::string* error = nullptr, int targetZ = 0);
 
     // 娴嬭瘯/宸ュ叿锛氬湪鎸囧畾鏍肩敓鎴愪竴涓父鑽¤€咃紙涓嶇瓑寰?chunk锛涚敱璋冪敤鏂逛繚璇佷綅缃湁鏁堬級銆?
     // M24-T4锛歴tableId 闈?0 鏃舵寜 StableId 骞傜瓑鐢熸垚锛屼緵闅忔満浜嬩欢/瀛樻。鍘婚噸銆?
@@ -250,6 +253,10 @@ public:
     // M19-F2锛歅OI 瀹堝啗绛夐渶瑕佹寚瀹氬彉浣撴椂浣跨敤锛涗粛鐢辫皟鐢ㄦ柟淇濊瘉浣嶇疆鍙蛋銆?
     ecs::Entity SpawnZombieAt(float x, float y, ecs::ZombieVariantKind variant,
                               std::uint64_t stableId = 0);
+    // M38-T10: spawn a zombie on a specific floor. Caller must ensure the
+    // floor is loaded and standable; used by the acceptance-map combat points.
+    ecs::Entity SpawnZombieOnFloorAt(float x, float y, int z,
+                                     std::uint64_t stableId = 0);
 
     ecs::Entity SpawnCompanionAt(const CompanionDef& def,
                                  std::uint64_t ownerStableId,
@@ -266,6 +273,9 @@ public:
 
     // 婕旂ず浜哄彛锛氬疄浣撳兊灏?+ 铏氭嫙缇よ惤锛屾暟閲忕敱 spawner.demo* 閰嶇疆锛涜妗ｆ椂涓嶈璋冪敤銆?
     void SpawnDemoPopulation();
+    // M38-T10: spawn one acceptance-map combat point on each floor once the
+    // house chunks and floors are loaded; no-op for maps without two links.
+    void EnsureVerticalCombatPoints();
 
     // 娓呯┖瀹炰綋骞惰鍙栧瓨妗ｅ疄浣撳揩鐓э紱瑕佹眰 SaveManager/ComponentRegistry 宸插垵濮嬪寲銆?
     bool LoadSave(const std::string& saveId, std::string* error = nullptr);
@@ -275,6 +285,8 @@ public:
     ecs::SpatialIndex& Spatial();
     world::World& World();
     world::ChunkManager& Chunks();
+    VerticalLinkRegistry* VerticalLinks();
+    const VerticalLinkRegistry* VerticalLinks() const;
     physics::PhysicsWorld& Physics();
     ai::PathfindingService* Pathfinding();
     ai::AiSystem* Ai();

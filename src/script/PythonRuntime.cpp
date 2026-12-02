@@ -927,9 +927,12 @@ struct PythonRuntime::Impl {
         globals["Player"] = player;
 
         py::object world = makeNamespace();
-        world.attr("IsPassable") = py::cpp_function([scriptApi](int gx, int gy) -> bool {
-            return scriptApi != nullptr && scriptApi->IsPassable(gx, gy);
-        });
+        world.attr("IsPassable") = py::cpp_function(
+            [scriptApi](int gx, int gy, int z) -> bool {
+                return scriptApi != nullptr &&
+                       scriptApi->IsPassable(gx, gy, z);
+            },
+            py::arg("gx"), py::arg("gy"), py::arg("z") = 0);
         world.attr("GetSquare") = py::cpp_function(
             [scriptApi](int gx, int gy, int z) -> py::object {
                 if (scriptApi == nullptr) {
@@ -1433,6 +1436,8 @@ struct PythonRuntime::Impl {
             out["rangedReloadRemaining"] = state.rangedReloadRemaining;
             out["rangedStatus"] = state.rangedStatus;
             out["rangedTone"] = state.rangedTone;
+            out["lightStatus"] = state.lightStatus;
+            out["lightTone"] = state.lightTone;
             out["throwValid"] = state.throwValid;
             out["throwName"] = state.throwName;
             out["throwRange"] = state.throwRange;

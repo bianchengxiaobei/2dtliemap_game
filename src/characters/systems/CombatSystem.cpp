@@ -746,7 +746,7 @@ void CombatSystem::Update(ecs::EcsWorld& world, float dt) {
                 std::isfinite(position.y) && world.Alive(e) &&
                 !registry.any_of<ecs::NoCombatTarget>(e)) {
                 m_candidates.push_back(
-                    Candidate{e, position.x, position.y,
+                    Candidate{e, position.x, position.y, position.z,
                               registry.try_get<ecs::AiState>(e) != nullptr});
             }
         });
@@ -861,7 +861,8 @@ void CombatSystem::Update(ecs::EcsWorld& world, float dt) {
             bool backstabApplied = false;
 
             for (const Candidate& candidate : m_candidates) {
-                if (candidate.e == attacker ||
+                if (candidate.z != attackerPos.z ||
+                    candidate.e == attacker ||
                     (attackerIsAi &&
                      (candidate.ai ||
                       registry.any_of<ecs::Animal>(candidate.e)))) {

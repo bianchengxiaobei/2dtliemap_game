@@ -211,6 +211,12 @@ void HashItemDef(ContentHasher& hasher, const items::ItemDef& item) {
     if (item.throwable.has_value()) {
         HashThrowableDef(hasher, *item.throwable);
     }
+    hasher.Bool(item.light.has_value());
+    if (item.light.has_value()) {
+        hasher.U8(static_cast<std::uint8_t>(item.light->kind));
+        hasher.F32(item.light->radius);
+        hasher.F32(item.light->chargeSeconds);
+    }
     HashArmorStats(hasher, item.armor);
     hasher.F32(item.repairEfficiency);
     hasher.F32(item.spoilDays);

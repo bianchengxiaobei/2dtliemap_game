@@ -5,6 +5,15 @@
 
 namespace zl::world {
 
+void RemoveBasementContent(ChunkData& data) {
+    std::erase_if(data.objects, [](const ChunkObjectData& object) {
+        return object.z < 0;
+    });
+    std::erase_if(data.rooms, [](const RoomRectData& room) {
+        return room.z < 0;
+    });
+}
+
 void ApplyChunkData(ChunkData& data, Chunk& chunk) {
     ZL_ASSERT(chunk.ChunkX() == data.chunkX && chunk.ChunkY() == data.chunkY,
               "ChunkData 与目标 Chunk 坐标不一致: data({},{}) chunk({},{})", data.chunkX,
@@ -22,6 +31,8 @@ void ApplyChunkData(ChunkData& data, Chunk& chunk) {
     }
 
     for (ChunkObjectData& object : data.objects) {
+        ZL_ASSERT(core::IsValidZ(object.z), "ChunkData 对象 z 越界: ({},{},{})",
+                  object.localX, object.localY, object.z);
         chunk.MarkZUsed(object.z);
         chunk.Square(object.localX, object.localY, object.z)
             .AddObject(object.layer,
@@ -29,6 +40,8 @@ void ApplyChunkData(ChunkData& data, Chunk& chunk) {
     }
 
     for (const RoomRectData& room : data.rooms) {
+        ZL_ASSERT(core::IsValidZ(room.z), "ChunkData 房间 z 越界: ({},{},{})",
+                  room.localX, room.localY, room.z);
         chunk.MarkZUsed(room.z);
         for (int ly = room.localY; ly < room.localY + room.h; ++ly) {
             for (int lx = room.localX; lx < room.localX + room.w; ++lx) {

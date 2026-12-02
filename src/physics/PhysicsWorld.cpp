@@ -25,6 +25,18 @@ std::uint64_t PackKey(int cx, int cy) {
            static_cast<std::uint64_t>(static_cast<std::uint32_t>(cy));
 }
 
+static_assert(core::kFloorCount <= 16, "楼层碰撞组最多支持 16 层");
+
+int FloorStaticGroup(int z) {
+    const int floor = core::IsValidZ(z) ? core::FloorIndex(z) : 0;
+    return 1 << floor;
+}
+
+int FloorDynamicGroup(int z) {
+    const int floor = core::IsValidZ(z) ? core::FloorIndex(z) : 0;
+    return 1 << (16 + floor);
+}
+
 // Bullet 调试绘制接收器：只收集线段（转换到 bgfx 由渲染侧做）
 class DebugDrawerImpl final : public btIDebugDraw {
 public:
@@ -105,6 +117,8 @@ struct PhysicsWorld::Impl {
 
     DebugDrawerImpl debugDrawer;
     bool debugEnabled = false;
+    bool buildAllFloors = true;
+    bool buildBasement = true;
 
     double lastStepMs = 0.0;
     double avgStepMs = 0.0;
@@ -141,8 +155,9 @@ btRigidBody* PhysicsWorld::CreateCharacterBody(float radius, float height, float
     btVector3 inertia(0.0f, 0.0f, 0.0f);
     shape->calculateLocalInertia(kCharacterMass, inertia);
 
+    const int safeZ = core::IsValidZ(z) ? z : 0;
     const btVector3 origin(gridX, gridY,
-                           static_cast<float>(z) * kFloorHeightUnits + height * 0.5f);
+                           static_cast<float>(safeZ) * kFloorHeightUnits + height * 0.5f);
     auto* motion = new btDefaultMotionState(btTransform(btQuaternion::getIdentity(), origin));
     btRigidBody::btRigidBodyConstructionInfo info(kCharacterMass, motion, shape, inertia);
     auto* body = new btRigidBody(info);
@@ -157,7 +172,9 @@ btRigidBody* PhysicsWorld::CreateCharacterBody(float radius, float height, float
     body->setSleepingThresholds(0.05f, 0.05f);
     body->setCustomDebugColor(btVector3(0.35f, 0.95f, 1.0f));  // 线框：青色（默认色不可辨）
 
-    m_impl->world->addRigidBody(body);
+    const int staticGroup = FloorStaticGroup(safeZ);
+    const int dynamicGroup = FloorDynamicGroup(safeZ);
+    m_impl->world->addRigidBody(body, dynamicGroup, staticGroup | dynamicGroup);
     m_impl->dynamicBodies.push_back(body);
     return body;
 }
@@ -186,9 +203,10 @@ void PhysicsWorld::TeleportBody(btRigidBody* body, float gridX, float gridY, int
         auto* capsule = static_cast<btCapsuleShapeZ*>(body->getCollisionShape());
         halfHeight = capsule->getHalfHeight() + capsule->getRadius();
     }
+    const int safeZ = core::IsValidZ(z) ? z : 0;
     const btTransform transform(
         btQuaternion::getIdentity(),
-        btVector3(gridX, gridY, static_cast<float>(z) * kFloorHeightUnits + halfHeight));
+        btVector3(gridX, gridY, static_cast<float>(safeZ) * kFloorHeightUnits + halfHeight));
     body->setWorldTransform(transform);
     body->setInterpolationWorldTransform(transform);  // 防插值拖尾
     if (body->getMotionState() != nullptr) {
@@ -197,7 +215,39 @@ void PhysicsWorld::TeleportBody(btRigidBody* body, float gridX, float gridY, int
     body->setLinearVelocity(btVector3(0.0f, 0.0f, 0.0f));
     body->setAngularVelocity(btVector3(0.0f, 0.0f, 0.0f));
     body->clearForces();
+    SetBodyFloor(body, safeZ);
     body->activate(true);
+}
+
+void PhysicsWorld::SetBodyFloor(btRigidBody* body, int z) {
+    if (body == nullptr) {
+        return;
+    }
+    const int staticGroup = FloorStaticGroup(z);
+    const int dynamicGroup = FloorDynamicGroup(z);
+    if (btBroadphaseProxy* proxy = body->getBroadphaseHandle(); proxy != nullptr) {
+        proxy->m_collisionFilterGroup = dynamicGroup;
+        proxy->m_collisionFilterMask = staticGroup | dynamicGroup;
+        // 过滤组变化后清掉旧 pair，避免跨层接触缓存残留一帧。
+        m_impl->world->getBroadphase()->getOverlappingPairCache()->cleanProxyFromPairs(
+            proxy, m_impl->world->getDispatcher());
+    }
+}
+
+void PhysicsWorld::SetBuildAllFloors(bool enabled) {
+    m_impl->buildAllFloors = enabled;
+}
+
+bool PhysicsWorld::BuildAllFloors() const {
+    return m_impl->buildAllFloors;
+}
+
+void PhysicsWorld::SetBuildBasement(bool enabled) {
+    m_impl->buildBasement = enabled;
+}
+
+bool PhysicsWorld::BuildBasement() const {
+    return m_impl->buildBasement;
 }
 
 void PhysicsWorld::BuildChunkStatics(int chunkX, int chunkY, const world::Chunk& chunk) {
@@ -209,38 +259,51 @@ void PhysicsWorld::BuildChunkStatics(int chunkX, int chunkY, const world::Chunk&
 
     const int originX = world::Chunk::WorldOriginX(chunkX);
     const int originY = world::Chunk::WorldOriginY(chunkY);
-    for (int ly = 0; ly < core::kChunkSize; ++ly) {
-        for (int lx = 0; lx < core::kChunkSize; ++lx) {
-            const world::GridSquare& square = chunk.Square(lx, ly, 0);
-            if (square.IsEmpty()) {
-                continue;
-            }
-            bool solid = false;
-            for (int layerIndex = 0; layerIndex < world::kSquareLayerCount && !solid; ++layerIndex) {
-                const auto layer = static_cast<world::SquareLayer>(layerIndex);
-                for (const world::SquareObject& object : square.Layer(layer)) {
-                    if (object.blocksMovement) {
-                        solid = true;
-                        break;
+    for (int z = core::kMinZ; z < core::kMaxZ; ++z) {
+        if (!m_impl->buildAllFloors && z != 0) {
+            continue;  // 回退：vertical.enabled=false 只生成地面层
+        }
+        if (!m_impl->buildBasement && z < 0) {
+            continue;  // 回退：vertical.basement=false 不生成地下室静态体
+        }
+        for (int ly = 0; ly < core::kChunkSize; ++ly) {
+            for (int lx = 0; lx < core::kChunkSize; ++lx) {
+                const world::GridSquare& square = chunk.Square(lx, ly, z);
+                if (square.IsEmpty()) {
+                    continue;
+                }
+                bool solid = false;
+                for (int layerIndex = 0;
+                     layerIndex < world::kSquareLayerCount && !solid; ++layerIndex) {
+                    const auto layer = static_cast<world::SquareLayer>(layerIndex);
+                    for (const world::SquareObject& object : square.Layer(layer)) {
+                        if (object.blocksMovement) {
+                            solid = true;
+                            break;
+                        }
                     }
                 }
-            }
-            if (!solid) {
-                continue;
-            }
+                if (!solid) {
+                    continue;
+                }
 
-            // 每格一个 Box：中心 = 格中心（浮点格坐标 = 整数），半格 0.5，高度 [0,1]
-            const btVector3 center(static_cast<float>(originX + lx),
-                                   static_cast<float>(originY + ly), 0.5f);
-            auto* shape = new btBoxShape(btVector3(0.5f, 0.5f, 0.5f));
-            auto* motion =
-                new btDefaultMotionState(btTransform(btQuaternion::getIdentity(), center));
-            btRigidBody::btRigidBodyConstructionInfo info(0.0f, motion, shape);
-            auto* body = new btRigidBody(info);
-            body->setFriction(0.0f);
-            body->setCustomDebugColor(btVector3(1.0f, 0.9f, 0.2f));  // 线框：黄色（默认休眠绿色看不见）
-            m_impl->world->addRigidBody(body);
-            bodies.push_back(body);
+                // 每格一个 Box：中心 = 格中心（浮点格坐标 = 整数），半格 0.5，
+                // 高度 [z, z+1]；只与同楼层碰撞组互相作用。
+                const btVector3 center(static_cast<float>(originX + lx),
+                                       static_cast<float>(originY + ly),
+                                       static_cast<float>(z) + 0.5f);
+                auto* shape = new btBoxShape(btVector3(0.5f, 0.5f, 0.5f));
+                auto* motion =
+                    new btDefaultMotionState(btTransform(btQuaternion::getIdentity(), center));
+                btRigidBody::btRigidBodyConstructionInfo info(0.0f, motion, shape);
+                auto* body = new btRigidBody(info);
+                body->setFriction(0.0f);
+                body->setCustomDebugColor(btVector3(1.0f, 0.9f, 0.2f));  // 线框：黄色（默认休眠绿色看不见）
+                const int staticGroup = FloorStaticGroup(z);
+                const int dynamicGroup = FloorDynamicGroup(z);
+                m_impl->world->addRigidBody(body, staticGroup, dynamicGroup);
+                bodies.push_back(body);
+            }
         }
     }
 }

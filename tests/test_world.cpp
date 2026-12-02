@@ -16,7 +16,14 @@ using namespace zl;
 // M3-T1：数据结构定稿的契约（尺寸、层序、负坐标语义）在编译期锁死
 static_assert(core::kChunksPerCell == 30);
 static_assert(core::kSquaresPerChunk == 100);
-static_assert(core::kSquaresPerChunkAllZ == 800);
+static_assert(core::kSquaresPerChunkAllZ == 900);
+static_assert(core::kMinZ == -1);
+static_assert(core::kFloorCount == 9);
+static_assert(core::kAllFloorMask == 0x1FFu);
+static_assert(core::IsValidZ(0));
+static_assert(core::IsValidZ(7));
+static_assert(core::IsValidZ(-1));
+static_assert(!core::IsValidZ(8));
 static_assert(static_cast<int>(world::SquareLayer::Floor) == 0);
 static_assert(static_cast<int>(world::SquareLayer::Wall) == 1);
 static_assert(static_cast<int>(world::SquareLayer::Furniture) == 2);
@@ -129,7 +136,7 @@ TEST_CASE("Chunk：坐标初始化与 [z][ly][lx] 格访问") {
     world::Chunk chunk(-3, 5);  // 覆盖世界格 x ∈ [-30,-21]，y ∈ [50,59]
     CHECK(chunk.NonEmptyZMask() == 0);
     chunk.MarkZUsed(2);
-    CHECK((chunk.NonEmptyZMask() & (1u << 2)) != 0);
+    CHECK((chunk.NonEmptyZMask() & (1u << 3)) != 0);
     chunk.Reset();
     CHECK(chunk.NonEmptyZMask() == 0);
     CHECK(chunk.ChunkX() == -3);
@@ -137,8 +144,8 @@ TEST_CASE("Chunk：坐标初始化与 [z][ly][lx] 格访问") {
     CHECK(world::Chunk::WorldOriginX(-3) == -30);
     CHECK(world::Chunk::WorldOriginY(5) == 50);
 
-    // 全部 800 格的坐标都要正确（含负数世界坐标）
-    for (int z = 0; z < core::kMaxZ; ++z) {
+    // 全部 900 格的坐标都要正确（含负数世界坐标）
+    for (int z = core::kMinZ; z < core::kMaxZ; ++z) {
         for (int ly = 0; ly < core::kChunkSize; ++ly) {
             for (int lx = 0; lx < core::kChunkSize; ++lx) {
                 const world::GridSquare& sq = chunk.Square(lx, ly, z);

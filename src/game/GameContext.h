@@ -96,6 +96,7 @@ class CropRegistry;
 class FireRegistry;
 class ForageRegistry;
 class NetworkClient;
+class VerticalLinkRegistry;
 class WorldSimulation;
 struct CompanionConfig;
 struct MissionConfig;
@@ -181,6 +182,8 @@ struct GameContext {    core::Config* config = nullptr;
     // 世界与流式加载（M3 起）
     world::World* world = nullptr;
     world::ChunkManager* chunkManager = nullptr;
+    // M38-T2：只读 verticalLinks；null 表示旧地图/无连接。
+    VerticalLinkRegistry* verticalLinks = nullptr;
     // M31-T5: road/region/density graph; null for legacy maps.
     world::WorldGraph* worldGraph = nullptr;
 

@@ -1115,3 +1115,33 @@ TEST_CASE("M23-F3-T8 燃尽墙体经 ChunkDiff 重载后不复活") {
               .Layer(world::SquareLayer::Furniture)
               .empty());
 }
+
+TEST_CASE("M38-T6 火焰伤害只结算同层目标") {
+    game::FireParams params;
+    params.fireDamagePerSecond = 6.0f;
+    params.fireDamageRadius = 1.0f;
+    characters::CombatSystem combat;
+    ecs::EcsWorld ecs;
+
+    const ecs::Entity fireEntity = ecs.Create();
+    ecs.Registry().emplace<ecs::Position>(
+        fireEntity, ecs::Position{5.5f, 5.5f, 0});
+    ecs::FireSource fire;
+    fire.phase = ecs::FirePhase::Burning;
+    ecs.Registry().emplace<ecs::FireSource>(fireEntity, fire);
+
+    const ecs::Entity lower = ecs.Create();
+    ecs.Registry().emplace<ecs::Position>(lower,
+                                          ecs::Position{5.8f, 5.5f, 0});
+    ecs.Registry().emplace<ecs::Health>(lower, ecs::Health{100.0f, 100.0f});
+    const ecs::Entity upper = ecs.Create();
+    ecs.Registry().emplace<ecs::Position>(upper,
+                                          ecs::Position{5.8f, 5.5f, 1});
+    ecs.Registry().emplace<ecs::Health>(upper, ecs::Health{100.0f, 100.0f});
+
+    CHECK(game::ApplyFireDamage(ecs, combat, params, 1.0f) == 1);
+    CHECK(ecs.Registry().get<ecs::Health>(lower).current ==
+          doctest::Approx(94.0f));
+    CHECK(ecs.Registry().get<ecs::Health>(upper).current ==
+          doctest::Approx(100.0f));
+}

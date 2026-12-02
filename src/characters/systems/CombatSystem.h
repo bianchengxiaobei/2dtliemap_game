@@ -167,6 +167,7 @@ private:
         ecs::Entity e = ecs::EcsWorld::kNull;
         float x = 0.0f;
         float y = 0.0f;
+        int z = 0;
         bool ai = false;  // 带 AiState（M5-T6 阵营规则：僵尸不误伤同类）
     };
 

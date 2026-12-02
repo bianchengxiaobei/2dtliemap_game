@@ -78,7 +78,7 @@ bool IsChunkTransitionAllowed(ChunkState from, ChunkState to) {
 Chunk::Chunk(int chunkX, int chunkY) : m_chunkX(chunkX), m_chunkY(chunkY) {
     const int x0 = WorldOriginX(chunkX);
     const int y0 = WorldOriginY(chunkY);
-    for (int z = 0; z < core::kMaxZ; ++z) {
+    for (int z = core::kMinZ; z < core::kMaxZ; ++z) {
         for (int ly = 0; ly < core::kChunkSize; ++ly) {
             for (int lx = 0; lx < core::kChunkSize; ++lx) {
                 m_squares[static_cast<std::size_t>(Index(lx, ly, z))].SetCoords(x0 + lx, y0 + ly, z);
@@ -88,8 +88,8 @@ Chunk::Chunk(int chunkX, int chunkY) : m_chunkX(chunkX), m_chunkY(chunkY) {
 }
 
 GridSquare& Chunk::Square(int lx, int ly, int z) {
-    ZL_ASSERT(lx >= 0 && lx < core::kChunkSize && ly >= 0 && ly < core::kChunkSize && z >= 0 &&
-                  z < core::kMaxZ,
+    ZL_ASSERT(lx >= 0 && lx < core::kChunkSize && ly >= 0 && ly < core::kChunkSize &&
+                  core::IsValidZ(z),
               "chunk 内格坐标越界: ({},{},{})", lx, ly, z);
     m_dirty = true;
     return m_squares[static_cast<std::size_t>(Index(lx, ly, z))];
@@ -104,8 +104,8 @@ void Chunk::CaptureBaseline() {
 }
 
 bool Chunk::IsSquareModified(int lx, int ly, int z) const {
-    ZL_ASSERT(lx >= 0 && lx < core::kChunkSize && ly >= 0 && ly < core::kChunkSize && z >= 0 &&
-                  z < core::kMaxZ,
+    ZL_ASSERT(lx >= 0 && lx < core::kChunkSize && ly >= 0 && ly < core::kChunkSize &&
+                  core::IsValidZ(z),
               "chunk 内格坐标越界: ({},{},{})", lx, ly, z);
     if (!m_hasBaseline) {
         return false;
@@ -114,9 +114,22 @@ bool Chunk::IsSquareModified(int lx, int ly, int z) const {
     return HashSquare(m_squares[index]) != m_baseHashes[index];
 }
 
+void Chunk::ClearFloor(int z) {
+    if (!core::IsValidZ(z)) {
+        return;
+    }
+    for (int ly = 0; ly < core::kChunkSize; ++ly) {
+        for (int lx = 0; lx < core::kChunkSize; ++lx) {
+            m_squares[static_cast<std::size_t>(Index(lx, ly, z))].Clear();
+        }
+    }
+    m_nonEmptyZMask &= static_cast<std::uint16_t>(~core::FloorMaskBit(z));
+    m_dirty = true;
+}
+
 const GridSquare& Chunk::Square(int lx, int ly, int z) const {
-    ZL_ASSERT(lx >= 0 && lx < core::kChunkSize && ly >= 0 && ly < core::kChunkSize && z >= 0 &&
-                  z < core::kMaxZ,
+    ZL_ASSERT(lx >= 0 && lx < core::kChunkSize && ly >= 0 && ly < core::kChunkSize &&
+                  core::IsValidZ(z),
               "chunk 内格坐标越界: ({},{},{})", lx, ly, z);
     return m_squares[static_cast<std::size_t>(Index(lx, ly, z))];
 }

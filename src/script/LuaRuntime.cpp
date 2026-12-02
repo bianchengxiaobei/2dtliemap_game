@@ -1095,8 +1095,10 @@ struct LuaRuntime::Impl {
         env["Player"] = player;
 
         sol::table world = NewTable(lua->lua_state());
-        world["IsPassable"] = [scriptApi](int gx, int gy) -> bool {
-            return scriptApi != nullptr && scriptApi->IsPassable(gx, gy);
+        world["IsPassable"] = [scriptApi](int gx, int gy,
+                                          sol::optional<int> z) -> bool {
+            return scriptApi != nullptr &&
+                   scriptApi->IsPassable(gx, gy, z.value_or(0));
         };
         world["GetSquare"] = [scriptApi](sol::this_state ts, int gx, int gy,
                                          sol::optional<int> z)
@@ -1571,6 +1573,8 @@ struct LuaRuntime::Impl {
             out["rangedReloadRemaining"] = state.rangedReloadRemaining;
             out["rangedStatus"] = state.rangedStatus;
             out["rangedTone"] = state.rangedTone;
+            out["lightStatus"] = state.lightStatus;
+            out["lightTone"] = state.lightTone;
             out["forageValid"] = state.forageValid;
             out["forageName"] = state.forageName;
             out["forageToolName"] = state.forageToolName;

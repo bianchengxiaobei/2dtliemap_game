@@ -1,0 +1,72 @@
+{
+ "format": "zomboidlike-map-v1",
+ "name": "vertical_demo_m38",
+ "generator": {
+  "tool": "tools/gen_vertical_demo.py",
+  "version": 3,
+  "seed": 20261201,
+  "params": {
+   "chunks": "10x8",
+   "house": [
+    68,
+    18,
+    8,
+    10
+   ],
+   "stairs": "m38_house_stairs",
+   "basementStairs": "m38_house_basement_stairs"
+  }
+ },
+ "bounds": {
+  "chunkX0": 0,
+  "chunkY0": 0,
+  "chunksX": 10,
+  "chunksY": 8
+ },
+ "terrain": {
+  "defaultFloor": "tile.floor.grass"
+ },
+ "legend": {
+  "g": "tile.floor.grass",
+  "d": "tile.floor.dirt",
+  "w": "tile.floor.wood"
+ },
+ "verticalLinks": [
+  {
+   "id": "m38_house_stairs",
+   "kind": "stairs",
+   "facing": "north",
+   "from": {
+    "x": 70,
+    "y": 20,
+    "z": 0
+   },
+   "to": {
+    "x": 70,
+    "y": 19,
+    "z": 1
+   },
+   "triggerRadius": 0.35,
+   "cost": 1.6,
+   "durationSeconds": 0.7
+  },
+  {
+   "id": "m38_house_basement_stairs",
+   "kind": "stairs",
+   "facing": "north",
+   "from": {
+    "x": 69,
+    "y": 20,
+    "z": -1
+   },
+   "to": {
+    "x": 69,
+    "y": 19,
+    "z": 0
+   },
+   "triggerRadius": 0.35,
+   "cost": 1.6,
+   "durationSeconds": 0.7
+  }
+ ]
+}

@@ -15,6 +15,7 @@ enum class ItemType : std::uint8_t {
     Consumable,   // 消耗品（吃/喝/包扎，M6-T5 使用闭环）
     Clothing,     // 衣物（穿戴）
     Container,    // 容器（背包；容量规则 M6-T2）
+    Light,        // M37-T3：手持光源（手电/提灯，占用主手）
 };
 
 const char* ItemTypeToString(ItemType type);
@@ -147,6 +148,20 @@ struct ThrowableDef {
     std::optional<ThrowableFire> fire;  // 可选落地火焰
 };
 
+// M37-T3：手持光源参数（items.json 可选 "light" 对象，仅 light 类型）。
+// ItemInstance.condition 作为电量/燃料比例，loadedAmmo 复用为 0=关/1=开；
+// 不新增复制/存档字段。chargeSeconds 为 100% 状态的持续秒数。
+enum class HandheldLightKind : std::uint8_t {
+    Flashlight = 0,
+    Lantern = 1,
+};
+
+struct HandheldLightDef {
+    HandheldLightKind kind = HandheldLightKind::Flashlight;
+    float radius = 5.0f;          // 光斑半径（格）
+    float chargeSeconds = 480.0f;  // 满电/满燃料持续秒数
+};
+
 // M19-F4：衣物护甲参数（items.json 可选 "armor" 对象）。
 // 减伤值为 0~1 的比例；condition 会按比例削弱实际减伤。insulation/waterproof
 // 先作为数据契约保留，温度/潮湿结算由 M20-F2 接入。
@@ -194,6 +209,7 @@ struct ItemDef {
     std::optional<WeaponHeavyCombat> heavy;  // 重击覆盖（M30-T1；weapon 专用）
     std::optional<RangedCombat> ranged;  // 远程武器参数（M23-F1；weapon 专用）
     std::optional<ThrowableDef> throwable;  // 投掷参数（M34-F2；显式标记才可投掷）
+    std::optional<HandheldLightDef> light;  // 手持光源（M37-T3；light 专用）
     ArmorStats armor;     // 护甲/保温参数（M19-F4；clothing 专用）
     float repairEfficiency = 1.0f;  // 维修包恢复量倍率（M19-F4）
     float spoilDays = 0.0f;  // >0 = 可腐败食物；ItemInstance.condition 当新鲜度

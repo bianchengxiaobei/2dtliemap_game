@@ -42,6 +42,45 @@ assets/maps/village_demo_m31_content.json         # T10 垂直切片内容 profi
 | `bounds` | object | ✔ | `chunkX0/chunkY0/chunksX/chunksY`（chunk 单位，可负起点） |
 | `terrain.defaultFloor` | string | | 默认地面逻辑名，缺省 `"tile.floor.grass"` |
 | `legend` | object | ✔ | 单字符 → 地面逻辑名（chunk 文件 `floors` 字段用） |
+| `verticalLinks` | array | | M38 垂直连接；缺省 = 无楼梯。非法单条只禁用该条，不使地图失败 |
+
+### 2.1 `verticalLinks`（M38-T2）
+
+楼梯是地图静态数据，连接相邻一格、相邻两层；M38 只支持单格双向楼梯。示例：
+
+```json
+{
+  "verticalLinks": [
+    {
+      "id": "m38_house_stairs",
+      "kind": "stairs",
+      "facing": "north",
+      "from": { "x": 70, "y": 20, "z": 0 },
+      "to":   { "x": 70, "y": 19, "z": 1 },
+      "triggerRadius": 0.35,
+      "cost": 1.6,
+      "durationSeconds": 0.7
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 必选 | 说明 |
+|---|---|---|---|
+| `id` | string | ✔ | 地图内唯一，1–64 字符，只允许 `[A-Za-z0-9_.-]` |
+| `kind` | string | ✔ | M38 只接受 `"stairs"` |
+| `facing` | string | ✔ | `"north"` / `"west"`；只决定占位外观，上下方向由 `from.z`/`to.z` 决定 |
+| `from` / `to` | object | ✔ | 世界格 `{x,y,z}`；Manhattan 距离必须为 1，`abs(to.z-from.z)==1`，两端都必须在 `bounds` 内且 z 合法 |
+| `triggerRadius` | number | | 默认 0.35，范围 0.15–0.45 |
+| `cost` | number | | A* 垂直边默认代价，默认 1.6，范围 1.0–4.0 |
+| `durationSeconds` | number | | 过渡时长，默认 0.7s，范围 0.25–2.0 |
+
+校验分两段：
+
+- `MapLoader::LoadMeta`：格式/`id`/`kind`/`facing`/坐标/相邻/层差/数值范围/重复 id/重复端点/同格同向；非法条目计入 `rejectedVerticalLinks` 并在日志输出原因统计，地图仍加载；
+- `VerticalLinkRegistry`：两端 chunk 都 `Loaded` 后才检查端点地板与 `blocksMovement`；未加载时为 pending，地板缺失或被阻挡时禁用，不触发/不参与后续路径。
+
+`MapLoader::Meta::verticalLinks` 是只读数据，进入 `ChunkManager::Map()`；链接不写 `ChunkDiff`/实体存档、不热重载，运行时不能增删。旧地图无 `verticalLinks` 时完全跳过。T2 验收地图为 `assets/maps/vertical_demo_m38`（`tools/gen_vertical_demo.py`）；T10 最终 v3 含 z=-1 地下室、z=0/z=1 两层住宅、两条楼梯、二楼阳台/窗与三层工作台（3 房间/203 objects，mapHash `9cd09fb0d7413feb`）。
 
 ## 3. chunk 文件（`chunk_<cx>_<cy>.json`）
 
@@ -74,7 +113,7 @@ assets/maps/village_demo_m31_content.json         # T10 垂直切片内容 profi
 | `rooms` | array | | 房间矩形列表；缺省 = 空 |
 
 **坐标**：一律为 chunk 内局部坐标，`x ∈ [0,10)` 向西→东，`y ∈ [0,10)` 向北→南；
-z 为世界层（0=地面，见 `core::kMaxZ`）。
+z 为世界层（-1=地下室，0=地面，范围 `[-1,8)`，见 `core::kMinZ`/`kMaxZ`）。
 
 **objects 条目**：
 
@@ -82,7 +121,7 @@ z 为世界层（0=地面，见 `core::kMaxZ`）。
 |---|---|---|---|
 | `x`, `y` | int | ✔ | 局部格坐标 |
 | `z` | int | | 层，缺省 0 |
-| `layer` | string | ✔ | ∈ `floor` / `wall` / `furniture` / `item` / `mark`；`floor` 仅用于 **z≥1 的楼上地面**（z=0 地面由 `floors` 字段表达） |
+| `layer` | string | ✔ | ∈ `floor` / `wall` / `furniture` / `item` / `mark`；`floor` 仅用于 **z≠0 的楼层地面**（z=0 地面由 `floors` 字段表达；z=-1 地下室也用 `floor`） |
 | `sprite` | string | ✔ | 逻辑名（AssetProvider 解析，如 `wall.brick`） |
 | `ox`, `oy` | int | | 附加像素偏移（微调锚点），缺省 0 |
 | `solid` | bool | | **阻挡移动**（M4 起）：true → 该格生成物理静态碰撞体（M4-T3）、参与 A* passability（M4-T6）；缺省 false；必须显式布尔（其它类型该条目整体跳过） |

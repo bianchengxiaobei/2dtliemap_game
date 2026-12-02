@@ -23,6 +23,7 @@ struct WeatherParams {
     float rainWeight = 0.25f;
     float fogWeight = 0.17f;
     float coldSnapWeight = 0.13f;
+    float thunderStormChance = 0.35f;
 
     float clearTemperatureC = 24.0f;
     float rainTemperatureC = 13.0f;
@@ -44,6 +45,7 @@ struct WeatherParams {
 
 struct WeatherState {
     WeatherKind kind = WeatherKind::Clear;
+    bool thunderStorm = false;
     float intensity = 1.0f;
     float ambientC = 24.0f;
     float rainIntensity = 0.0f;
@@ -51,6 +53,11 @@ struct WeatherState {
     float fogDensity = 0.0f;
     float sightScale = 1.0f;
     float moveScale = 1.0f;
+    float fogColorR = 0.886f;
+    float fogColorG = 0.918f;
+    float fogColorB = 0.945f;
+    float windAngleRadians = 0.0f;
+    float windIntensity = 0.0f;
     bool night = false;
 };
 

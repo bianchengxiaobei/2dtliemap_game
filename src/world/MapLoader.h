@@ -1,9 +1,12 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "world/ChunkData.h"
+#include "world/VerticalLink.h"
 
 namespace zl::world {
 
@@ -22,9 +25,13 @@ public:
         int chunkY0 = 0;
         int chunksX = 0;
         int chunksY = 0;  // bounds.chunksX/chunksY > 0
+        // M38-T2：可选垂直连接；非法条目只禁用该 link，不影响地图加载。
+        std::vector<VerticalLink> verticalLinks;
+        int rejectedVerticalLinks = 0;
+        std::map<std::string, int> rejectedVerticalLinkReasons;
     };
 
-    // 解析 map.json（format 门禁 / bounds / legend / 默认地面）
+    // 解析 map.json（format 门禁 / bounds / legend / 默认地面 / verticalLinks）
     static bool LoadMeta(const std::string& mapDir, Meta* meta, std::string* error);
 
     static bool InBounds(const Meta& meta, int chunkX, int chunkY);

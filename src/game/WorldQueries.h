@@ -28,8 +28,47 @@ inline world::Chunk* FindChunkInWorld(world::World& world, int chunkX, int chunk
     return owner->GetChunk(local.lcx, local.lcy);
 }
 
-// 格是否阻挡（"未加载 = 未知 = 阻挡"；任一层的对象 blocksMovement 即阻挡）
+// M38-T3：格自身是否提供可站立面。
+// z=0 沿用默认地面/水面规则；z!=0 必须有 Floor 层，或楼梯端点对象。
+// 普通 wall/furniture/item 不算地板；楼梯对象只作为端点例外，不改变阻挡检查。
+inline bool HasStandableFloorAt(const world::GridSquare& square, int z) {
+    if (z == 0) {
+        return true;
+    }
+    if (square.HasFloor()) {
+        return true;
+    }
+    for (int i = 0; i < world::kSquareLayerCount; ++i) {
+        for (const world::SquareObject& object :
+             square.Layer(static_cast<world::SquareLayer>(i))) {
+            if (object.sprite.starts_with("object.stairs_")) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 已加载 chunk 上的可站立面查询（未加载/越界 = false）。
+inline bool HasStandableFloor(world::World& world, int wx, int wy, int z) {
+    if (!core::IsValidZ(z)) {
+        return false;
+    }
+    const world::ChunkCoord cc = world::ChunkOf(wx, wy);
+    const world::Chunk* chunk = FindChunkInWorld(world, cc.cx, cc.cy);
+    if (chunk == nullptr || chunk->State() != world::ChunkState::Loaded) {
+        return false;
+    }
+    const world::SquareLocal local = world::SquareLocalOf(wx, wy);
+    return HasStandableFloorAt(chunk->Square(local.lx, local.ly, z), z);
+}
+
+// 格是否阻挡（"未加载 = 未知 = 阻挡"；同层对象 blocksMovement 即阻挡）。
+// M38-T3：z!=0 没有可站立地板时同样视为阻挡，避免角色悬空。
 inline bool IsSquareBlocked(world::World& world, int wx, int wy, int z) {
+    if (!core::IsValidZ(z)) {
+        return true;
+    }
     const world::ChunkCoord cc = world::ChunkOf(wx, wy);
     const world::Chunk* chunk = FindChunkInWorld(world, cc.cx, cc.cy);
     if (chunk == nullptr || chunk->State() != world::ChunkState::Loaded) {
@@ -37,6 +76,9 @@ inline bool IsSquareBlocked(world::World& world, int wx, int wy, int z) {
     }
     const world::SquareLocal local = world::SquareLocalOf(wx, wy);
     const world::GridSquare& square = chunk->Square(local.lx, local.ly, z);
+    if (!HasStandableFloorAt(square, z)) {
+        return true;
+    }
     for (int i = 0; i < world::kSquareLayerCount; ++i) {
         for (const world::SquareObject& object :
              square.Layer(static_cast<world::SquareLayer>(i))) {
@@ -46,6 +88,11 @@ inline bool IsSquareBlocked(world::World& world, int wx, int wy, int z) {
         }
     }
     return false;
+}
+
+// M38-T3：IsSquareBlocked 的便捷反向查询；旧调用方仍传入 z。
+inline bool IsWalkableAt(world::World& world, int wx, int wy, int z) {
+    return !IsSquareBlocked(world, wx, wy, z);
 }
 
 // M20-F2：格所在房间 ID（-1 = 室外/未加载）。

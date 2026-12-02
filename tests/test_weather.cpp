@@ -199,3 +199,18 @@ TEST_CASE("M20-F2 尸速：天气缩放只作用于非本地控制实体") {
     paths.Update(world, 0.016f);
     CHECK(registry.get<ecs::MoveIntent>(zombie).x == doctest::Approx(4.0f));
 }
+
+TEST_CASE("M37-T25 weather HUD: thunderstorm label") {
+    game::WeatherState weather;
+    weather.kind = game::WeatherKind::Rain;
+    weather.thunderStorm = true;
+    weather.ambientC = 13.0f;
+    ecs::Climate climate;
+    climate.bodyC = 36.5f;
+    std::string text = game::WeatherStatusText(weather, climate);
+    CHECK(text.find("雷暴") != std::string::npos);
+
+    weather.thunderStorm = false;
+    text = game::WeatherStatusText(weather, climate);
+    CHECK(text.find("天气：雨") != std::string::npos);
+}

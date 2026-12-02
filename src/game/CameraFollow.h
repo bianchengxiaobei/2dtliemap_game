@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include "core/Constants.h"
+#include "render/IsoMath.h"
 
 namespace zl::game {
 
@@ -24,6 +25,11 @@ inline glm::vec2 CameraFollowStep(const glm::vec2& current, const glm::vec2& tar
     }
     const float t = 1.0f - std::exp(-rate * dt);
     return current + (target - current) * t;
+}
+
+inline glm::vec2 VerticalCameraTarget(float x, float y, float z) {
+    return render::ToScreen(x, y, 0) -
+           glm::vec2(0.0f, z * static_cast<float>(core::kFloorPx));
 }
 
 // 地图格矩形 [gx0, gx1] × [gy0, gy1] → 世界像素 AABB（菱形投影的包围盒）。

@@ -210,6 +210,7 @@ private:
     Rml::Element* m_combatStatusElement = nullptr;
     Rml::Element* m_stealthStatusElement = nullptr;
     Rml::Element* m_rangedStatusElement = nullptr;
+    Rml::Element* m_lightStatusElement = nullptr;
     Rml::Element* m_throwStatusElement = nullptr;
     Rml::Element* m_forageStatusElement = nullptr;
     Rml::Element* m_fishingStatusElement = nullptr;

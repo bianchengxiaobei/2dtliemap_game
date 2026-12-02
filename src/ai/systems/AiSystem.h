@@ -25,6 +25,7 @@ namespace zl::ai {
 class AiSystem {
 public:
     using WalkableQuery = std::function<bool(int, int)>;  // (wx, wy) 是否可走
+    using WalkableQuery3D = std::function<bool(int, int, int)>;  // (wx, wy, z)
 
     // M5-T6/M15-T3：僵尸攻击参数（GameApp 从 config combat.zombieAttacks.* 注入）。
     // 每个变体独立一套：前摇、冷却、伤害、击退、硬直、触及范围与伤害类型。
@@ -72,18 +73,26 @@ public:
     void Update(ecs::EcsWorld& world, float dt);
     const Stats& GetStats() const { return m_stats; }
 
+    // M38-T5：GameSimulation 注入逐层可走查询；未设置时仍走旧 2D 查询。
+    void SetWalkableQuery3D(WalkableQuery3D query) {
+        m_walkable3d = std::move(query);
+    }
+
 private:
     void EnterState(ecs::EcsWorld& world, ecs::Entity e, ecs::AiState& ai, ecs::AiStatus status,
                     float px, float py);
-    bool RequestPathTo(ecs::EcsWorld& world, ecs::Entity e, float tx, float ty);
+    bool RequestPathTo(ecs::EcsWorld& world, ecs::Entity e, float tx, float ty, int tz);
+    int PositionZ(ecs::EcsWorld& world, ecs::Entity e) const;
 
     struct PlayerTarget {
         std::uint64_t id = 0;
         float x = 0.0f;
         float y = 0.0f;
+        int z = 0;
     };
 
     WalkableQuery m_walkable;
+    WalkableQuery3D m_walkable3d;
     AttackParams m_attack;
     Stats m_stats;
     std::vector<PlayerTarget> m_players;  // 每 tick 收集的存活玩家（燃烧僵尸追逐用）

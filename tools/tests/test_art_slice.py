@@ -195,6 +195,23 @@ class ArtSliceTest(unittest.TestCase):
             self.assertLessEqual(frame["ox"] + frame["w"], 160, frame_name)
             self.assertLessEqual(frame["oy"] + frame["h"], 128, frame_name)
 
+    def test_stairs_frames_exist(self):
+        expected = {
+            "object.stairs_bottom_n": "stairs_bottom_n_1",
+            "object.stairs_bottom_w": "stairs_bottom_w_1",
+            "object.stairs_top_n": "stairs_top_n_1",
+            "object.stairs_top_w": "stairs_top_w_1",
+        }
+        for logical, frame_name in expected.items():
+            own = self.manifest["logical"][logical]["own"]
+            self.assertEqual(own["frames"], [frame_name], logical)
+            frame = self.frames[frame_name]
+            self.assertEqual((frame["fx"], frame["fy"]), (64, 128), frame_name)
+            self.assertGreater(frame["w"], 0, frame_name)
+            self.assertGreater(frame["h"], 0, frame_name)
+            self.assertLessEqual(frame["ox"] + frame["w"], 64, frame_name)
+            self.assertLessEqual(frame["oy"] + frame["h"], 128, frame_name)
+
     def test_item_icons_resolve(self):
         with (ROOT / "assets" / "items.json").open(encoding="utf-8") as f:
             items = json.load(f)["items"]

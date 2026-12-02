@@ -1991,16 +1991,20 @@ int ScriptApi::AddPlayerItem(const std::string& defId, int count) const {
 }
 
 bool ScriptApi::IsPassable(int gx, int gy) const {
-    if (m_ctx == nullptr || m_ctx->pathfinding == nullptr) {
+    return IsPassable(gx, gy, 0);
+}
+
+bool ScriptApi::IsPassable(int gx, int gy, int z) const {
+    if (m_ctx == nullptr || m_ctx->pathfinding == nullptr ||
+        !core::IsValidZ(z)) {
         return false;
     }
-    return m_ctx->pathfinding->IsPassable(gx, gy);
+    return m_ctx->pathfinding->IsPassable(gx, gy, z);
 }
 
 bool ScriptApi::GetSquare(int gx, int gy, int z, ScriptSquare& out) const {
     out = {};
-    if (m_ctx == nullptr || m_ctx->world == nullptr || z < 0 ||
-        z >= core::kMaxZ) {
+    if (m_ctx == nullptr || m_ctx->world == nullptr || !core::IsValidZ(z)) {
         return false;
     }
     const world::GridSquare* square = m_ctx->world->GetSquare(gx, gy, z);
@@ -2330,10 +2334,9 @@ bool ScriptApi::GetEntityContainer(std::uint64_t id,
 std::uint64_t ScriptApi::SpawnZombie(float x, float y, int z,
                                      const std::string& variant) const {
     if (m_ctx == nullptr || m_ctx->ecs == nullptr || !std::isfinite(x) ||
-        !std::isfinite(y)) {
+        !std::isfinite(y) || !core::IsValidZ(z)) {
         return 0;
     }
-    (void)z;  // 僵尸生成目前只支持地面层（z=0 语义，与 ZombieFactory 一致）
     ecs::ZombieVariantKind kind = ecs::ZombieVariantKind::Normal;
     if (!ParseZombieVariant(variant, kind)) {
         ZL_WARN(kModule, "SpawnZombie：未知僵尸变体 variant={}", variant);
@@ -2341,7 +2344,7 @@ std::uint64_t ScriptApi::SpawnZombie(float x, float y, int z,
     }
     const ecs::Entity zombie =
         game::SpawnZombie(*m_ctx->ecs, m_ctx->physics, x, y, m_ctx->events,
-                          kind);
+                          kind, 0, nullptr, z);
     if (zombie == ecs::EcsWorld::kNull) {
         return 0;
     }

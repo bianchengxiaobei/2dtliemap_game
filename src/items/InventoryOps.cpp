@@ -199,7 +199,7 @@ float TotalWeight(const ecs::Container& container, const ItemRegistry& registry)
 bool SlotAccepts(ecs::EquipSlot slot, ItemType type) {
     switch (slot) {
         case ecs::EquipSlot::PrimaryHand:
-            return type == ItemType::Weapon;
+            return type == ItemType::Weapon || type == ItemType::Light;
         case ecs::EquipSlot::Body:
             return type == ItemType::Clothing;
     }
@@ -268,6 +268,52 @@ bool WearEquippedSlot(ecs::Equipment& equipment, ecs::EquipSlot slot,
 }
 
 }  // namespace
+
+bool IsHandheldLightActive(const ItemDef& def, const ecs::ItemInstance& item) {
+    return def.light.has_value() && item.Valid() && item.loadedAmmo > 0 &&
+           item.condition > 0.0f;
+}
+
+bool ToggleHandheldLight(ecs::ItemInstance& item, const ItemDef& def) {
+    if (!def.light.has_value() || !item.Valid()) {
+        return false;
+    }
+    if (item.loadedAmmo > 0) {
+        item.loadedAmmo = 0;
+        return true;
+    }
+    if (!(item.condition > 0.0f)) {
+        item.loadedAmmo = 0;
+        return false;
+    }
+    item.loadedAmmo = 1;
+    return true;
+}
+
+float DrainHandheldLight(ecs::ItemInstance& item, const ItemDef& def,
+                         float seconds) {
+    if (!IsHandheldLightActive(def, item) || !(seconds > 0.0f)) {
+        return 0.0f;
+    }
+    const float charge = std::max(1.0f, def.light->chargeSeconds);
+    const float amount = seconds / charge;
+    const float before = item.condition;
+    item.condition = std::max(0.0f, item.condition - amount);
+    if (item.condition <= 0.0f) {
+        item.condition = 0.0f;
+        item.loadedAmmo = 0;
+    }
+    return before - item.condition;
+}
+
+float HandheldLightRemainingSeconds(const ItemDef& def,
+                                    const ecs::ItemInstance& item) {
+    if (!IsHandheldLightActive(def, item)) {
+        return 0.0f;
+    }
+    return std::max(0.0f, item.condition) *
+           std::max(1.0f, def.light->chargeSeconds);
+}
 
 bool WearEquippedWeapon(ecs::Equipment& equipment, float amount) {
     return WearEquippedSlot(equipment, ecs::EquipSlot::PrimaryHand, amount);

@@ -5,6 +5,7 @@
 #include "ai/components/AiComponents.h"
 #include "characters/components/CharacterComponents.h"
 #include "characters/components/CombatComponents.h"
+#include "core/Constants.h"
 #include "core/EventBus.h"
 #include "core/GameEvents.h"
 #include "ecs/components/CommonComponents.h"
@@ -21,7 +22,10 @@ constexpr const char* kZombieSpriteName = "character.zombie";
 ecs::Entity SpawnZombie(ecs::EcsWorld& world, physics::PhysicsWorld* physics, float px, float py,
                         core::EventBus* events, ecs::ZombieVariantKind variantKind,
                         std::uint64_t stableId,
-                        const characters::CombatRuleConfig* combatRules) {
+                        const characters::CombatRuleConfig* combatRules, int z) {
+    if (!core::IsValidZ(z)) {
+        return entt::null;
+    }
     const ZombieVariantProfile& profile = ZombieVariantProfileFor(variantKind);
     const float visualScale = std::clamp(profile.visualScale, 0.5f, 2.0f);
     const ecs::Collider baseCollider;
@@ -40,7 +44,7 @@ ecs::Entity SpawnZombie(ecs::EcsWorld& world, physics::PhysicsWorld* physics, fl
     if (e == entt::null) {
         return entt::null;
     }
-    registry.emplace<ecs::Position>(e, ecs::Position{px, py, 0});
+    registry.emplace<ecs::Position>(e, ecs::Position{px, py, z});
     registry.emplace<ecs::Velocity>(e, ecs::Velocity{});
     registry.emplace<ecs::Collider>(e, collider);
     registry.emplace<ecs::SpriteRef>(
@@ -59,7 +63,7 @@ ecs::Entity SpawnZombie(ecs::EcsWorld& world, physics::PhysicsWorld* physics, fl
 
     if (physics != nullptr) {
         ecs::RigidBody rigid;
-        rigid.body = physics->CreateCharacterBody(collider.radius, collider.height, px, py, 0);
+        rigid.body = physics->CreateCharacterBody(collider.radius, collider.height, px, py, z);
         registry.emplace<ecs::RigidBody>(e, rigid);
     }
 
@@ -68,6 +72,7 @@ ecs::Entity SpawnZombie(ecs::EcsWorld& world, physics::PhysicsWorld* physics, fl
     ecs::PerceptionState percep;
     percep.lastKnownX = px;
     percep.lastKnownY = py;
+    percep.lastKnownZ = z;
     registry.emplace<ecs::PerceptionState>(e, percep);
     registry.emplace<ecs::MoveIntent>(e, ecs::MoveIntent{});
     registry.emplace<ecs::PathRequest>(e, ecs::PathRequest{});
@@ -76,7 +81,7 @@ ecs::Entity SpawnZombie(ecs::EcsWorld& world, physics::PhysicsWorld* physics, fl
     registry.emplace<ecs::AttackIntent>(e, ecs::AttackIntent{});  // M5-T6：攻击脉冲 → 伤害管线
     if (events != nullptr) {  // M7-T4：OnZombieSpawn（排队：tick 末统一派发）
         events->EmitQueued(core::kOnZombieSpawn,
-                           core::ZombieEvent{world.IdOf(e).id, 0, px, py, 0});
+                           core::ZombieEvent{world.IdOf(e).id, 0, px, py, z});
     }
     return e;
 }

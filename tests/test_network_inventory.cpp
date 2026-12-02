@@ -1,4 +1,4 @@
-﻿#include <doctest/doctest.h>
+#include <doctest/doctest.h>
 
 #include <algorithm>
 #include <chrono>
@@ -1893,9 +1893,11 @@ TEST_CASE("M19 联机任务：房屋搜刮推进任务链并同步到客户端")
 
     zl::ecs::Entity container = entt::null;
     REQUIRE(PumpUntil(host, client, 8000, [&] {
-        registry.view<zl::ecs::LootContainer>().each(
-            [&](const zl::ecs::Entity entity, const zl::ecs::LootContainer& loot) {
-                if (container == entt::null && loot.tableId == "house_workshop") {
+        registry.view<zl::ecs::LootContainer, zl::ecs::Position>().each(
+            [&](const zl::ecs::Entity entity, const zl::ecs::LootContainer& loot,
+                const zl::ecs::Position& position) {
+                if (container == entt::null && loot.tableId == "house_workshop" &&
+                    position.z == 0) {
                     container = entity;
                 }
             });
@@ -2607,4 +2609,86 @@ TEST_CASE("M34-F3-T2 联机陷阱：权威放置、布防/解除、拆除与拒�
 
     client.Close();
     host.Shutdown();
+}
+
+
+TEST_CASE("M37-T3 联机手电筒：自动装备、开关与电量复制") {
+    const std::filesystem::path root{ZL_SOURCE_DIR};
+    REQUIRE(std::filesystem::exists(root / "config" / "game.json"));
+    ScopedWorkingDirectory cwd(root);
+
+    zl::server::ServerHost::Options hostOptions;
+    hostOptions.configPath = (root / "config" / "game.json").string();
+    hostOptions.spawnDemoPopulation = false;
+    hostOptions.spawnLocalPlayer = false;
+    hostOptions.network = true;
+    hostOptions.port = 0;
+    hostOptions.contentHash = 0x4D333754334C4954ull;
+
+    zl::server::ServerHost host;
+    std::string error;
+    REQUIRE_MESSAGE(host.Init(hostOptions, &error), error);
+    REQUIRE(host.NetworkPort() != 0);
+
+    zl::game::NetworkClient::Options clientOptions;
+    clientOptions.host = "127.0.0.1";
+    clientOptions.port = host.NetworkPort();
+    clientOptions.contentHash = hostOptions.contentHash;
+    clientOptions.autoReconnect = false;
+    zl::game::NetworkClient client(clientOptions);
+    REQUIRE(client.Connect(&error));
+    REQUIRE(PumpUntil(host, client, 6000, [&] {
+        return client.IsConnected() && client.HasPlayer() &&
+               client.HasPlayerState();
+    }));
+    const std::uint64_t playerId = client.PlayerStableId();
+    REQUIRE(playerId != 0);
+    const zl::ecs::Entity player =
+        host.Simulation().Ecs().FindById(playerId);
+    REQUIRE(static_cast<bool>(player != entt::null));
+    const zl::ecs::Position spawnPosition =
+        host.Simulation().Ecs().Registry().get<zl::ecs::Position>(player);
+    const std::uint64_t lightId =
+        SpawnItem(host.Simulation(), "flashlight", 1,
+                  spawnPosition.x + 0.2f, spawnPosition.y);
+    REQUIRE(lightId != 0);
+
+    zl::net::Command pickup;
+    pickup.type = zl::net::CommandType::PickupEntity;
+    pickup.playerStableId = playerId;
+    pickup.payload.entityId = lightId;
+    REQUIRE(client.SendCommand(pickup, &error));
+    REQUIRE(PumpUntil(host, client, 5000, [&] {
+        return BagCount(client.PlayerState(), "flashlight") == 1;
+    }));
+
+    zl::net::Command toggle;
+    toggle.type = zl::net::CommandType::ToggleHeldLight;
+    toggle.playerStableId = playerId;
+    REQUIRE(client.SendCommand(toggle, &error));
+    REQUIRE(PumpUntil(host, client, 5000, [&] {
+        return client.PlayerState().equipment[0].present &&
+               client.PlayerState().equipment[0].item.defId == "flashlight" &&
+               client.PlayerState().equipment[0].loadedAmmo == 1;
+    }));
+
+    auto& serverEquipment =
+        host.Simulation().Ecs().Registry().get<zl::ecs::Equipment>(player);
+    REQUIRE(serverEquipment.slots[0].has_value());
+    CHECK(serverEquipment.slots[0]->loadedAmmo == 1);
+    const float before = serverEquipment.slots[0]->condition;
+    for (int i = 0; i < 90; ++i) {
+        host.Tick(1.0f / 60.0f);
+        client.Poll();
+    }
+    CHECK(serverEquipment.slots[0]->condition < before);
+    REQUIRE(PumpUntil(host, client, 2000, [&] {
+        return client.PlayerState().equipment[0].item.condition < before;
+    }));
+
+    REQUIRE(client.SendCommand(toggle, &error));
+    REQUIRE(PumpUntil(host, client, 5000, [&] {
+        return client.PlayerState().equipment[0].loadedAmmo == 0;
+    }));
+    CHECK(serverEquipment.slots[0]->loadedAmmo == 0);
 }

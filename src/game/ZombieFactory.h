@@ -27,7 +27,8 @@ ecs::Entity SpawnZombie(ecs::EcsWorld& world, physics::PhysicsWorld* physics, fl
                         core::EventBus* events = nullptr,
                         ecs::ZombieVariantKind variant = ecs::ZombieVariantKind::Normal,
                         std::uint64_t stableId = 0,
-                        const characters::CombatRuleConfig* combatRules = nullptr);
+                        const characters::CombatRuleConfig* combatRules = nullptr,
+                        int z = 0);
 
 // M30-T5：硬直条是运行时组件；生成与读档恢复共用，已有 Poise 时不覆盖。
 // M30-T7：combatRules 非空时使用其变体上限。

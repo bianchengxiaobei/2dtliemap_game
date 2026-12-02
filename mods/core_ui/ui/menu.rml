@@ -116,6 +116,9 @@
                     <div class="settings-row"><span class="settings-label">向左移动</span><div id="bind-MoveLeft" class="key-btn">A</div></div>
                     <div class="settings-row"><span class="settings-label">向右移动</span><div id="bind-MoveRight" class="key-btn">D</div></div>
                     <div class="settings-row"><span class="settings-label">攻击</span><div id="bind-Attack" class="key-btn">SPACE</div></div>
+                    <div class="settings-row"><span class="settings-label">重击</span><div id="bind-HeavyAttack" class="key-btn">LSHIFT</div></div>
+                    <div class="settings-row"><span class="settings-label">格挡</span><div id="bind-Block" class="key-btn">LCTRL</div></div>
+                    <div class="settings-row"><span class="settings-label">闪避</span><div id="bind-Dodge" class="key-btn">Z</div></div>
                 </div>
                 <div class="settings-column">
                     <div class="settings-row"><span class="settings-label">拾取</span><div id="bind-Pickup" class="key-btn">F</div></div>
@@ -123,6 +126,8 @@
                     <div class="settings-row"><span class="settings-label">装备</span><div id="bind-Equip" class="key-btn">R</div></div>
                     <div class="settings-row"><span class="settings-label">丢弃</span><div id="bind-Drop" class="key-btn">G</div></div>
                     <div class="settings-row"><span class="settings-label">暂停 / 倍速</span><div id="bind-Pause" class="key-btn">F1</div></div>
+                    <div class="settings-row"><span class="settings-label">潜行</span><div id="bind-Stealth" class="key-btn">N</div></div>
+                    <div class="settings-row"><span class="settings-label">手电 / 提灯</span><div id="bind-HandheldLight" class="key-btn">U</div></div>
                 </div>
             </div>
 

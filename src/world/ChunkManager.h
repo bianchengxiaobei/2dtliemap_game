@@ -74,6 +74,10 @@ public:
     void SetPrediction(float velocityX, float velocityY);
     void SetPredictionConfig(int maxLookaheadChunks, float lookaheadSeconds);
 
+    // M38-T9 回退：false 时挂接前剥离 z<0 的地图对象/房间。
+    void SetBasementEnabled(bool enabled) { m_basementEnabled = enabled; }
+    bool BasementEnabled() const { return m_basementEnabled; }
+
     // 主线程每帧调用：消费后台解析结果（挂接/取消/重试/放弃）
     void ProcessResults();
 
@@ -146,6 +150,7 @@ private:
     int m_attachBudget = 8;        // 每次 ProcessResults 最多挂接的结果数
     double m_attachBudgetMs = 2.0; // 主线程挂接时间预算（首块总是执行）
     bool m_enforceMapBounds = false;
+    bool m_basementEnabled = true;
     StreamingConfig m_streamingConfig;
     float m_predictionVelocityX = 0.0f;
     float m_predictionVelocityY = 0.0f;

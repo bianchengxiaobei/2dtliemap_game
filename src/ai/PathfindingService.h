@@ -9,6 +9,7 @@
 
 #include "ai/AStar.h"
 #include "ai/Passability.h"
+#include "world/VerticalLink.h"
 
 namespace zl::core {
 class TaskScheduler;
@@ -70,12 +71,20 @@ public:
     void OnChunkLoaded(const world::Chunk& chunk);
     void OnChunkUnloading(int chunkX, int chunkY);
 
-    // 通行查询（M7-T3）：世界格坐标（z=0 地面层位图）；未加载 chunk 一律视为不可通行
+    // M38-T5：pathfinding3d=false 时传空列表，A* 只走同层；link 端点仍由
+    // snapshot 位图校验，禁用/未加载/无地板的 link 不会成为垂直边。
+    void SetVerticalLinks(std::vector<world::VerticalLink> links);
+    const std::vector<world::VerticalLink>& VerticalLinks() const { return m_links; }
+
+    // 通行查询（M7-T3/M38-T5）：未指定 z 沿用 z=0；未加载 chunk 一律视为不可通行
     // （与 PathSnapshot 语义一致；供脚本 World.IsPassable 使用）。
-    bool IsPassable(int gx, int gy) const;
+    bool IsPassable(int gx, int gy) const { return IsPassable(gx, gy, 0); }
+    bool IsPassable(int gx, int gy, int z) const;
 
     // 发起寻路（主线程）。返回 queryId（> 0），与结果一一对应。
     std::uint64_t Submit(int startX, int startY, int goalX, int goalY);
+    std::uint64_t Submit(int startX, int startY, int startZ, int goalX, int goalY,
+                         int goalZ);
 
     // 取一条完成结果（主线程，FIFO；无则返回 false）
     bool TryTakeResult(PathResult* out);
@@ -89,13 +98,16 @@ private:
         std::uint64_t queryId = 0;
         int startX = 0;
         int startY = 0;
+        int startZ = 0;
         int goalX = 0;
         int goalY = 0;
+        int goalZ = 0;
         std::shared_ptr<const PathSnapshot> snapshot;
         AStarOptions options;
     };
 
-    std::shared_ptr<PathSnapshot> BuildSnapshot(int sx, int sy, int gx, int gy) const;
+    std::shared_ptr<PathSnapshot> BuildSnapshot(int sx, int sy, int sz, int gx, int gy,
+                                                int gz) const;
     static void ExecuteQuery(const std::shared_ptr<Core>& core, const QueryJob& job);
 
     core::TaskScheduler* m_tasks = nullptr;
@@ -103,6 +115,7 @@ private:
     AStarOptions m_options;
 
     std::unordered_map<std::uint64_t, ChunkPassability> m_chunks;  // 主线程独占
+    std::vector<world::VerticalLink> m_links;  // 主线程写入，快照构造时复制
     std::uint64_t m_nextQueryId = 1;
 
     std::shared_ptr<Core> m_core;

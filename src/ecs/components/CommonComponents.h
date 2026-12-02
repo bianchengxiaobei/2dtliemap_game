@@ -21,7 +21,7 @@ constexpr std::uint32_t HashName(std::string_view name) noexcept {
     return h;
 }
 
-// 世界位置：连续格坐标（1.0 = 一格），z 为楼层（[0, kMaxZ)）。
+// 世界位置：连续格坐标（1.0 = 一格），z 为楼层（[kMinZ, kMaxZ)）。
 // 与 render::IsoMath::ToScreen(float, float, int) 同一坐标系。
 struct Position {
     float x = 0.0f;

@@ -1,4 +1,4 @@
-﻿#include "save/ComponentRegistry.h"
+#include "save/ComponentRegistry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +17,7 @@
 #include "characters/components/AnimalComponents.h"
 #include "characters/components/CombatComponents.h"
 #include "characters/components/ProgressionComponents.h"
+#include "core/Constants.h"
 #include "ecs/components/CommonComponents.h"
 #include "game/Companion.h"
 #include "game/FireComponents.h"
@@ -639,7 +640,7 @@ bool ValidForageHarvest(const ecs::ForageHarvest& harvest) {
     return ValidForageZoneId(harvest.zoneId) &&
            harvest.x >= -1000000 && harvest.x <= 1000000 &&
            harvest.y >= -1000000 && harvest.y <= 1000000 &&
-           harvest.z >= 0 && harvest.z <= 16 &&
+           core::IsValidZ(harvest.z) &&
            std::isfinite(harvest.availableAtMinutes) &&
            harvest.availableAtMinutes >= 0.0 &&
            harvest.availableAtMinutes <= 1.0e9;
@@ -722,7 +723,7 @@ bool ValidFireMaterialId(std::string_view id) {
 bool ValidFireAnchor(const ecs::FireAnchor& anchor) {
     return anchor.x >= -1000000 && anchor.x <= 1000000 &&
            anchor.y >= -1000000 && anchor.y <= 1000000 &&
-           anchor.z >= 0 && anchor.z <= 16;
+           core::IsValidZ(anchor.z);
 }
 
 bool WriteFireAnchor(const ecs::FireAnchor& anchor, BinaryWriter& writer) {
@@ -2301,6 +2302,7 @@ bool RegisterBuiltinComponents(ComponentRegistry& registry, std::string* error) 
             kSaveComponentPosition, "Position",
             [](const ecs::Position& position, BinaryWriter& writer) {
                 return Finite(position.x) && Finite(position.y) &&
+                       core::IsValidZ(position.z) &&
                        writer.Write(position.x) && writer.Write(position.y) &&
                        writer.Write(position.z);
             },
@@ -2309,7 +2311,7 @@ bool RegisterBuiltinComponents(ComponentRegistry& registry, std::string* error) 
                 float y = 0.0f;
                 int z = 0;
                 if (!reader.Read(x) || !reader.Read(y) || !reader.Read(z) ||
-                    !Finite(x) || !Finite(y)) {
+                    !Finite(x) || !Finite(y) || !core::IsValidZ(z)) {
                     return false;
                 }
                 *position = ecs::Position{x, y, z};

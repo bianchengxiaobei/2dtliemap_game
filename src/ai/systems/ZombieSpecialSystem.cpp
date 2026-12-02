@@ -147,6 +147,7 @@ void ZombieSpecialSystem::AttractNearby(ecs::EcsWorld& world,
             }
             perception.lastKnownX = playerX;
             perception.lastKnownY = playerY;
+            perception.lastKnownZ = position.z;
             perception.alertness = 1.0f;
             perception.sinceHeard = 0.0f;
             if (ai.status != ecs::AiStatus::Dead &&

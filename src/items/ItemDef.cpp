@@ -17,6 +17,8 @@ const char* ItemTypeToString(ItemType type) {
             return "clothing";
         case ItemType::Container:
             return "container";
+        case ItemType::Light:
+            return "light";
     }
     return "generic";
 }
@@ -92,6 +94,10 @@ bool ParseItemType(std::string_view text, ItemType* out) {
     }
     if (text == "container") {
         *out = ItemType::Container;
+        return true;
+    }
+    if (text == "light") {
+        *out = ItemType::Light;
         return true;
     }
     return false;

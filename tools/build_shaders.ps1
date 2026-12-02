@@ -42,7 +42,9 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $shaders = @(
     @{ name = "vs_sprite"; type = "vertex" },
-    @{ name = "fs_sprite"; type = "fragment" }
+    @{ name = "fs_sprite"; type = "fragment" },
+    @{ name = "vs_fog"; type = "vertex" },
+    @{ name = "fs_fog"; type = "fragment" }
 )
 $varyingDef = Join-Path $root "shaders\varying.def.sc"
 foreach ($s in $shaders) {

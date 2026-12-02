@@ -164,6 +164,42 @@ def make_campfire():
     return canvas
 
 
+def make_stairs(direction="north", top=False):
+    """M38-T2 楼梯占位：画布 64x128，脚底在格中心。
+    只用木踏板/侧梁，不复制 PZ 楼梯素材；north/west 只改变外观，
+    上下方向由 map.json 的 from/to z 决定。"""
+    canvas = new_canvas(FLOOR_CANVAS)
+    d = ImageDraw.Draw(canvas)
+    dark = (42, 30, 20, 255)
+    wood = (142, 96, 56, 255)
+    light = (190, 138, 84, 255)
+    shadow = (0, 0, 0, 55)
+
+    d.ellipse([8, 101, 56, 117], fill=shadow)
+    sign = 1 if direction == "north" else -1
+    base_x, base_y = 32, 108
+    top_x, top_y = base_x + sign * 9, 87
+    for i in range(6):
+        t = i / 5.0
+        cx = base_x + (top_x - base_x) * t
+        cy = base_y + (top_y - base_y) * t
+        half = 15 - 6 * t
+        d.rectangle([int(cx - half), int(cy - 2), int(cx + half), int(cy + 2)],
+                    fill=wood, outline=dark)
+        d.line([(int(cx - half + 1), int(cy - 1)), (int(cx + half - 1), int(cy - 1))],
+               fill=light, width=1)
+    for side in (-1, 1):
+        d.line([(base_x + side * 15, base_y - 2),
+                (top_x + side * 8, top_y + 2)], fill=dark, width=2)
+        d.line([(base_x + side * 14, base_y - 3),
+                (top_x + side * 7, top_y + 1)], fill=light, width=1)
+    # 上端加一块暗色门槛，让 top 帧与 bottom 帧在 1x 下有区别。
+    if top:
+        d.rectangle([int(top_x - 9), int(top_y - 5), int(top_x + 9), int(top_y - 1)],
+                    fill=(92, 63, 40, 255), outline=dark)
+    return canvas
+
+
 def make_wood_floor(seed, base=(150, 112, 68)):
     """木地板菱形块：与草地同几何，加木板缝"""
     rng = random.Random(seed)
@@ -493,6 +529,16 @@ def main():
     bbox = canvas.getbbox()
     specs.append(("campfire_1", canvas, (bbox[0], bbox[1],
                  bbox[2] - bbox[0], bbox[3] - bbox[1]), bbox[0], bbox[1], 64, 128))
+
+    # M38-T2 楼梯占位（逻辑名 object.stairs_*；本体不阻挡移动）
+    for direction in ("north", "west"):
+        for top in (False, True):
+            canvas = make_stairs(direction, top)
+            bbox = canvas.getbbox()
+            level = "top" if top else "bottom"
+            specs.append((f"stairs_{level}_{direction[0]}_1", canvas,
+                          (bbox[0], bbox[1], bbox[2] - bbox[0], bbox[3] - bbox[1]),
+                          bbox[0], bbox[1], 64, 128))
 
     # 物品图标占位（M6-T3：地面物品实体；逻辑名 item.<id> 见 asset_manifest）
     for kind in ("bandage", "canned_beans", "axe", "kitchen_knife", "rag", "jacket",

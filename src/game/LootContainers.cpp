@@ -229,9 +229,13 @@ LootSearchResult SearchLootContainer(ecs::EcsWorld& world,
     loot->searched = true;
     result.searchedNow = true;
     CountContainer(*container, &result.itemStacks, &result.totalItems);
+    const auto* position =
+        registry.try_get<ecs::Position>(containerEntity);
     ZL_INFO(kLogModule,
-            "搜索容器：表={}，实体={}，seed={}，结果 {} 堆/{} 件，容量 {:.1f}kg",
-            loot->tableId, world.IdOf(containerEntity).id, loot->rollSeed,
+            "搜索容器：表={}，实体={}，z={}，seed={}，结果 {} 堆/{} 件，"
+            "容量 {:.1f}kg",
+            loot->tableId, world.IdOf(containerEntity).id,
+            position != nullptr ? position->z : 0, loot->rollSeed,
             result.itemStacks, result.totalItems, container->capacityKg);
     return result;
 }

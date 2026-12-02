@@ -57,6 +57,10 @@
 #include "net/PlayerState.h"
 #include "render/CutawayLogic.h"
 #include "render/DrawList.h"
+#include "render/VerticalView.h"
+#include "render/FogOfWar.h"
+#include "render/Lighting.h"
+#include "render/WeatherFog.h"
 #include "render/BuildingOcclusion.h"
 #include "render/WindowPeek.h"
 #include "render/IsoMath.h"
@@ -84,6 +88,7 @@ struct AnimalDef;
 struct CombatPresentationState;
 struct FireTarget;
 struct MeleeSwingPresentation;
+struct WeatherState;
 
 // M3-T5：世界渲染接入（World + ChunkManager 流式加载 → 逐格收集精灵实例 → SpriteBatch）。
 // 收集分两段（对齐 PZ SpriteRenderer 的批处理思路）：
@@ -396,6 +401,7 @@ private:
     struct PowerGlow {
         float x = 0.0f;
         float y = 0.0f;
+        int z = 0;
         float radius = 0.0f;
     };
     void UpdateBaseHud(float frameDt);
@@ -515,7 +521,7 @@ private:
     bool FindNearbyDoor(PlayerBuildTarget* out,
                         bool editableOnly = false) const;
     bool TryToggleNearestDoor();
-    bool IsCellOccupiedByLiving(int wx, int wy) const;
+    bool IsCellOccupiedByLiving(int wx, int wy, int z) const;
     float BuildTargetDistanceSq(const PlayerBuildTarget& target) const;
     void ToggleBuildOrientation();
     std::string BuildMenuText() const;
@@ -687,7 +693,7 @@ private:
     bool TryGetThrowableAimSource(const items::ItemDef** outDef,
                                   ecs::ItemInstance** outItem,
                                   int* outSourceIndex = nullptr);
-    bool ThrowTargetCellValid(int cellX, int cellY) const;
+    bool ThrowTargetCellValid(int cellX, int cellY, int cellZ) const;
     ThrowAimBlockReason CurrentThrowAimBlock();
     ThrowPathResult ClipThrowPathToWorld(float startX, float startY, float targetX,
                                          float targetY, int z) const;
@@ -785,13 +791,14 @@ private:
     void SyncNetworkVehicleBinding();
     void UpdateNetworkVehiclePrediction(float frameDt);
     void ApplyNetworkDriverVisibility();
-    bool IsSolidSquare(int wx, int wy) const;
+    bool IsSolidSquare(int wx, int wy, int z = 0) const;
     // M4-T7：点击移动——屏幕拾取 → 目标格校验（越界/未加载/就近可走格）→ 写 PathRequest
     void HandleClickToMove(const render::GridPick& pick);
     // M4-T7：寻路反馈——玩家路径状态跃迁（到达/失败）→ HUD 提示 + 目标格标记
     void UpdatePathFeedback(double frameDt);
     void SetNotice(std::string text, uint32_t color, float seconds);
     void RefreshRangedHud(ui::HudState& hud);
+    void RefreshHeldLightHud(ui::HudState& hud);
     void RefreshStealthHud(ui::HudState& hud, bool networkState);
     void RefreshTrapHud(ui::HudState& hud, bool suppressed);
     void RefreshHud(double frameDt);
@@ -802,16 +809,19 @@ private:
     void UpdateCruise(double frameDt);
     void LogPerfSample(const char* tag);
     void PushObject(const world::SquareObject& object, int wx, int wy, int z,
-                    world::SquareLayer layer, int roomId = -1);
+                    world::SquareLayer layer, int roomId = -1,
+                    int groundRoomId = -1);
     world::Chunk* FindChunk(int chunkX, int chunkY) const;
+    bool WorldSquareExistsAt(int wx, int wy, int z) const;
     int RoomIdAt(int wx, int wy, int z) const;
     int PlayerRoomId() const;
+    int PlayerRoomId(int z) const;
     // M14-T10：对齐 PZ SetCutawayRoomsForPlayer —— 收集"当前房间 + 玩家 ±1.5 格内、
     // 位于朝向前方且视线可达的相邻房间"，作为本帧剖切房间集合。
     std::vector<int> ComputeCutawayRoomTargets() const;
     // M36-T4：室外正对窗格时的扒看房间（无则 -1）。
-    int FindWindowPeekRoom(float px, float py, float facingX, float facingY) const;
-    bool RoomLineOfSight(float px, float py, int wx, int wy) const;
+    int FindWindowPeekRoom(float px, float py, int z, float facingX, float facingY) const;
+    bool RoomLineOfSight(float px, float py, int wx, int wy, int z) const;
     // M36-T1：按格剖切。输入变化（玩家格/房间/朝向/chunk 计数/结构重建）才重算，
     // 每格带 750ms 锁；上层按地面格隐藏，边界墙按自身与 S/E 邻格决定裁切。
     bool CutawayInputsChanged();
@@ -827,6 +837,31 @@ private:
                           double frameDt);
     // M14-T1：玩家被墙/门挡住时淡出遮挡项（只改本帧 DrawItem 颜色）
     void ApplyWallOcclusion(double frameDt);
+    // M37-T1/T2/T5：环境暗度、局部光源叠加与预算统计（只改当帧绘制）
+    void UpdateLighting(double frameDt);
+    void UpdateFogOfWar();
+    void UpdateHandheldLight(double frameDt);
+    void ToggleHeldLight();
+    void DrawLightingOverlay(render::SpriteBatch& batch);
+    void DrawFogOfWar(render::SpriteBatch& batch, int layerZ);
+    void UpdateWeatherFogState(float tickMultiplier);
+    // M37-T36：对齐 PZ ImprovedFog.renderRowsBehind，雾行按 (z, x+y) 在
+    // stage1 画家序中插到对应行绘制项之前，而不是整批画在墙/实体之前。
+    struct WeatherFogRowDraw {
+        int z = 0;
+        int diag = 0;
+        std::vector<render::WeatherFogVertex> vertices;
+    };
+    void PrepareWeatherFog(render::SpriteBatch& batch);
+    void FlushWeatherFogRows(render::SpriteBatch& batch, int z, int diag);
+    void FlushWeatherFogRows(render::SpriteBatch& batch);
+    void DrawWeatherFogLegacy(render::SpriteBatch& batch,
+                              const WeatherState& weather);
+    bool PrepareWeatherFogPerPixel(const WeatherState& weather);
+    const render::FogCellState* FogCellAt(int gx, int gy, int z) const;
+    const render::FogLayerState* FogLayerAt(int z) const;
+    std::uint32_t ApplyFogTint(std::uint32_t color, int gx, int gy, int z,
+                               bool player) const;
     void DrawWorld();
     void DrawVehicleHeadlights(render::SpriteBatch& batch);
     void DrawDebugOverlay();
@@ -1321,14 +1356,87 @@ private:
     float m_windowPeekRange = 0.9f;
     // M36-T5：屋顶归属（config render.roofCull；false 回退按格剖切）
     bool m_roofCull = true;
+    bool m_verticalCulling = true;
+    bool m_basementEnabled = true;
+    int m_floorBelow = 1;
+    int m_floorAbove = 1;
+    float m_floorBelowAlpha = render::kFloorBelowAlpha;
+    float m_floorAboveAlpha = render::kFloorAboveAlpha;
+    bool m_verticalFov = true;
+    bool m_verticalWeatherFog = true;
+    render::FloorView m_floorView;
     // M36-T6：植被压平/淡化（config render.foliageFlatten/foliageAlpha/foliageKeepRatio）
     bool m_foliageFlatten = true;
     float m_foliageAlpha = 0.4f;
     float m_foliageKeepRatio = 0.55f;
+    // M37-T1/T2/T5：环境暗度、局部光源与统计/预算（config render.lighting*）
+    bool m_lighting = true;
+    bool m_lightingGlows = true;
+    float m_lightingOutdoorNightAlpha = 0.58f;
+    float m_lightingIndoorNightAlpha = 0.74f;
+    float m_lightingIndoorDayAlpha = 0.12f;
+    std::size_t m_lightingMaxLights = 32;
+    float m_lightingGlowScale = 1.0f;
+    bool m_lightOcclusion = true;
+    float m_lightWindowTransmission = 0.72f;
+    float m_lightWindowSillThickness = 0.12f;
+    float m_lightWindowCurtainThickness = 0.25f;
+    float m_lightWindowPatchRadius = 4.5f;
+    float m_lightWindowPatchIntensity = 0.80f;
+    float m_lightWindowPatchConeHalfAngle = 0.96f;
+    std::size_t m_lightRayCount = 48;
+    float m_flashlightConeHalfAngle = 0.48f;
+    bool m_lightingDebug = false;
+    float m_lightingDarkness = 0.0f;
+    float m_lightingTargetDarkness = 0.0f;
+    std::size_t m_lightingCandidates = 0;
+    std::size_t m_lightingCandidateBudget = 0;
+    std::size_t m_lightingDrawn = 0;
+    render::LightingPerfWindow m_lightingUpdatePerf;
+    render::LightingPerfWindow m_lightingDrawPerf;
+    bool m_fogOfWar = true;
+    float m_fogConeMinDot = 0.2f;
+    std::size_t m_fogVisibleCount = 0;
+    std::array<render::FogLayerState, core::kFloorCount> m_fogLayers;
+    std::unordered_set<std::uint64_t> m_fogSeen;
+    bool m_weatherFog = true;
+    bool m_weatherFogPerPixel = true;
+    float m_weatherFogAlpha = 0.38f;
+    float m_weatherFogIndoorScale = 0.18f;
+    float m_weatherFogDriftSpeed = 0.18f;
+    int m_weatherFogBands = 10;
+    int m_weatherFogPuffs = 24;
+    int m_weatherFogRowStep = 1;
+    float m_weatherFogRowAlpha = 1.0f;
+    float m_weatherFogRowHeight = 96.0f;
+    float m_weatherFogClearRadius = 0.10f;
+    float m_weatherFogClearFeather = 0.18f;
+    bool m_weatherFogHighQuality = true;
+    float m_weatherFogCircleAlpha = 0.10f;
+    float m_weatherFogCircleRadius = 2.50f;
+    float m_weatherFogBorderTop = 0.38f;
+    float m_weatherFogBorderBottom = 0.24f;
+    float m_weatherFogBorderSidePixels = 64.0f;
+    float m_weatherFogTime = 0.0f;
+    float m_weatherFogDensity = 0.0f;
+    float m_weatherFogDensityTarget = 0.0f;
+    bool m_weatherFogDensityInitialized = false;
+    glm::vec2 m_weatherFogPzWindScaling{1.0f, 1.0f};
+    // M37-T36：逐行雾四边形按 (z, diag) 排序缓存，随 stage1 画家序分段提交。
+    std::vector<WeatherFogRowDraw> m_weatherFogRowDraws;
+    std::vector<render::WeatherFogRowKey> m_weatherFogRowKeys;
+    std::vector<render::WeatherFogVertex> m_weatherFogFlushVertices;
+    std::size_t m_weatherFogRowCursor = 0;
+    bool m_weatherFogRowsReady = false;
+    glm::vec2 m_weatherFogScreenSize{1.0f, 1.0f};
+    glm::vec2 m_weatherFogDrawWorldOffset{0.0f, 0.0f};
+    render::WeatherFogShape m_weatherFogDrawShape;
+    glm::vec2 m_weatherFogDrawWind{0.0f, 0.0f};
     bool m_cutawayDirty = true;
     std::uint64_t m_cutawayChunkEpoch = 0;
     int m_cutawayPlayerX = 0;
     int m_cutawayPlayerY = 0;
+    int m_cutawayPlayerZ = 0;
     int m_cutawayRoomId = -1;
     int m_cutawayFacingDir = -1;
     // M4-T5：相机模式（F4 切换；follow 平滑跟随玩家并夹取到地图边界）

@@ -1,18 +1,22 @@
 #include "game/RenderCollectSystem.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "characters/components/CharacterComponents.h"
 #include "characters/components/CombatComponents.h"
 #include "core/Constants.h"
 #include "ecs/components/CommonComponents.h"
 #include "game/Animals.h"
+#include "game/VerticalTraversal.h"
 #include "world/WorldCoords.h"
 
 namespace zl::game {
 
 void RenderCollectSystem::Collect(ecs::EcsWorld& world, const ecs::SpatialIndex& index,
                                   const AssetProvider& assets, const ViewRect& view,
+                                  const render::FloorView& floorView,
+                                  bool verticalCulling,
                                   std::vector<render::DrawItem>& items) {
     entt::registry& registry = world.Registry();
     const int cx0 = world::FloorDiv(view.gxMin, core::kChunkSize);
@@ -23,7 +27,28 @@ void RenderCollectSystem::Collect(ecs::EcsWorld& world, const ecs::SpatialIndex&
     index.ForEachInChunks(cx0, cy0, cx1, cy1, [&](const ecs::Entity e) {
         const auto* pos = registry.try_get<ecs::Position>(e);
         const auto* sprite = registry.try_get<ecs::SpriteRef>(e);
-        if (pos == nullptr || sprite == nullptr || !view.Contains(pos->x, pos->y)) {
+        if (pos == nullptr || sprite == nullptr) {
+            return;
+        }
+        float drawX = pos->x;
+        float drawY = pos->y;
+        int drawZ = pos->z;
+        float visualOffsetY = 0.0f;
+        if (const auto* traversal =
+                registry.try_get<ecs::VerticalTraversal>(e);
+            traversal != nullptr && traversal->active) {
+            drawX = VerticalVisualX(*traversal);
+            drawY = VerticalVisualY(*traversal);
+            const float visualZ = VerticalVisualZ(*traversal);
+            drawZ = static_cast<int>(std::floor(visualZ));
+            visualOffsetY =
+                (visualZ - static_cast<float>(drawZ)) *
+                static_cast<float>(core::kFloorPx);
+        }
+        if (!view.Contains(drawX, drawY)) {
+            return;
+        }
+        if (verticalCulling && !floorView.Contains(drawZ)) {
             return;
         }
         const std::vector<AssetProvider::Entry>* frames = assets.FramesByHash(sprite->sprite);
@@ -62,9 +87,13 @@ void RenderCollectSystem::Collect(ecs::EcsWorld& world, const ecs::SpatialIndex&
                 tint = 0xFF409AFFu;
             }
         }
-        FillEntityDrawItem(pos->x, pos->y, pos->z, tint, world.IdOf(e).id,
+        FillEntityDrawItem(drawX, drawY, drawZ, tint, world.IdOf(e).id,
                            *selected->frame, selected->atlas->Texture(), sprite->layer,
-                           &item);
+                           &item, -1, floorView.playerZ, verticalCulling);
+        item.rect.y -= visualOffsetY;
+        item.z = pos->z;
+        item.floorRelative = drawZ - floorView.playerZ;
+        item.currentFloor = drawZ == floorView.playerZ;
         if (const auto* scale = registry.try_get<ecs::SpriteScale>(e);
             scale != nullptr && scale->scale != 1.0f) {
             const float factor = std::clamp(scale->scale, 0.25f, 4.0f);
