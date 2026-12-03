@@ -287,12 +287,12 @@ TEST_CASE("M39-T4 光照模式：vertex/overlay 解析与旧别名回退") {
     CHECK(std::string(LightingModeName(LightingMode::Overlay)) == "overlay");
 }
 
-TEST_CASE("M39-T1 配置默认值：逐格光照关闭且预算可调") {
+TEST_CASE("M39-T1 配置默认值：默认 vertex、叠层关闭且预算可调") {
     zl::core::Config shipped;
     REQUIRE_MESSAGE(shipped.LoadFile(std::string(ZL_SOURCE_DIR) + "/config/game.json"),
                     "config/game.json 加载失败");
-    CHECK(shipped.Get<std::string>("render.lightingMode", "") == "overlay");
-    CHECK_FALSE(shipped.Get<bool>("render.vertexLighting", true));
+    CHECK(shipped.Get<std::string>("render.lightingMode", "") == "vertex");
+    CHECK(shipped.Get<bool>("render.vertexLighting", false));
     CHECK_FALSE(shipped.Get<bool>("render.vertexLightingOverlay", true));
     CHECK(shipped.Get<bool>("render.wallVertexLighting", false));
     CHECK(shipped.Get<bool>("render.objectLighting", false));

@@ -13,6 +13,23 @@
 | 地图 | `stress_100x100`（100×100 chunks = 1M 格，3693 个非默认 chunk，17.7k 对象） |
 | 巡航 | 圆心 (500,500) 半径 40 格、速度 30 格/s（`world.autoCruise=true`） |
 
+## M39 渲染深度对齐实测（2026-12-04）
+
+| 指标 | 实测 | 说明 |
+|---|---|---|
+| Release 全量 | **1310 用例 / 1308 passed / 2 failed** | 2 个既有 flake：M31-T9 快照 max 22.74ms（复跑 13.94ms 通过）、X-F1 PumpUntil；非 M39/M36/M37/M38 回归 |
+| Release `M39-*` | **34/34（268）** | `M36/M37/M38` 119/119（1441），Python 133/133 |
+| 1280 夜晚室内 drawcall / 四边形 | **97 / 1015** | vertex 模式，`squareOcclusionCull=true`；关闭剔除同场景 **97 / 2793**（四边形 -63.7%） |
+| 逐格光照 / 剖切耗时 | **cellLights=7482 / cutaway 0.49–0.71ms** | 日志 `M39 统计`，1280 夜晚室内；squareCulled≈1893 |
+| overlay / vertex 亮度均值 | **33.21 / 32.62** | 同场景 1280，左 1/4×1/4 抽样；截图 `build/m39_screens/t4_overlay_indoor_1280.png` / `t4_vertex_indoor_1280.png` |
+| 500 僵尸 + 200 虚拟模拟 | **11.271 ms/tick** | Release M5；boids 4.127、AI 2.669 |
+| M31-T9 soak | **P50 5.56ms / P95 33.12ms** | tickMax 98.01ms，1296/1296 chunks，失败 0 |
+| A* 2270 格 | **2.11 ms** | Release 隔离复跑，验收 <5ms |
+| 截图 | 1280/1920 | `t4_vertex_indoor_1920.png`、`t10_upper_vertex_1280/1920.png`、`t7_room_visibility_1280.png`、`t8_cull_off_1280.png`、`t9_cutaway_1280.png`、`t11_foliage_1280.png`、`t12_shadows_1280/off.png` |
+| 探索性 500 人口极端围攻 | **4–6 FPS** | 400 实 +100 虚拟，1280/vsync off，穿越出生区 60s，玩家 1e6 HP；Frame 219–278ms、drawcall 97–103、OnFrame 58–70ms；未作为 M39 验收门槛 |
+
+限制：未做 500 人口真实巡航 FPS 的可复现自动报告（只有上述极端围攻探索数据，瓶颈不在 M39 绘制批次）；阴影/剖切截图未设逐像素差异门槛；Debug 全量 1283/1309，26 个既有性能/网络/M31 soak flake；Release 2 个 flake 已隔离复跑通过。
+
 ## M38-T9 负层结构实测（2026-12-02）
 
 | 指标 | 实测 | 说明 |
@@ -30,7 +47,7 @@
 
 | 指标 | 实测 | 说明 |
 |---|---|---|
-| 最终验收地图 | 3 房间 / 203 objects / 2 links | 生成器 v3；二楼阳台 4 格木地板、2 扇窗、三层工作台；mapHash `9cd09fb0d7413feb` |
+| 最终验收地图 | 3 房间 / 203 objects / 2 links | 生成器 v4；二楼阳台 4 格木地板、2 扇窗、三层工作台；mapHash `767b3dd8079acf1b` |
 | `M38-T10*` | **4/4（74）** | Release/Debug；地图、三层容器、三层战斗点、双客户端+重启存档 |
 | `M38-*` | **46/46（618）** | Release/Debug |
 | Python | **133/133** | 地图 stats/hash/内容契约锁定 |
