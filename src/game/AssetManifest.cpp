@@ -1,5 +1,6 @@
 #include "game/AssetManifest.h"
 
+#include <array>
 #include <fstream>
 #include <system_error>
 #include <utility>
@@ -196,6 +197,80 @@ bool ParseCutawayMeta(const nlohmann::json& node, AssetCutawayMeta* out,
 
     out->edges = edges;
     out->style = style;
+    return true;
+}
+
+bool ParseRenderPassMeta(const nlohmann::json& node, AssetRenderPassMeta* out,
+                         std::string* error) {
+    if (out == nullptr) {
+        if (error != nullptr) {
+            *error = "绘制分流元数据输出为空";
+        }
+        return false;
+    }
+    *out = {};
+    if (!node.is_object()) {
+        if (error != nullptr) {
+            *error = "绘制分流元数据必须是对象";
+        }
+        return false;
+    }
+
+    const auto solidFloorIt = node.find("solidFloor");
+    const auto solidFloorLowerIt = node.find("solidfloor");
+    const nlohmann::json* solidFloor = solidFloorIt != node.end() ? &*solidFloorIt
+                                      : solidFloorLowerIt != node.end() ? &*solidFloorLowerIt
+                                                                        : nullptr;
+    if (solidFloor != nullptr) {
+        if (!solidFloor->is_boolean()) {
+            if (error != nullptr) {
+                *error = "solidFloor 必须是 bool";
+            }
+            return false;
+        }
+        out->solidFloor = solidFloor->get<bool>();
+    }
+
+    const auto renderLayerIt = node.find("renderLayer");
+    if (renderLayerIt != node.end()) {
+        if (!renderLayerIt->is_number_integer()) {
+            if (error != nullptr) {
+                *error = "renderLayer 必须是整数";
+            }
+            return false;
+        }
+        out->renderLayer = renderLayerIt->get<int>();
+    }
+
+    const auto alwaysDrawIt = node.find("alwaysDraw");
+    if (alwaysDrawIt != node.end()) {
+        if (!alwaysDrawIt->is_boolean()) {
+            if (error != nullptr) {
+                *error = "alwaysDraw 必须是 bool";
+            }
+            return false;
+        }
+        out->alwaysDraw = alwaysDrawIt->get<bool>();
+    }
+
+    // M39-T6：attachedN/S/E/W（N=1、W=2、S=4、E=8，与 DrawList 常量一致）。
+    constexpr std::array<std::pair<const char*, std::uint8_t>, 4> kAttached = {
+        {{"attachedN", 1u}, {"attachedW", 2u}, {"attachedS", 4u}, {"attachedE", 8u}}};
+    for (const auto& [key, bit] : kAttached) {
+        const auto it = node.find(key);
+        if (it == node.end()) {
+            continue;
+        }
+        if (!it->is_boolean()) {
+            if (error != nullptr) {
+                *error = std::string(key) + " 必须是 bool";
+            }
+            return false;
+        }
+        if (it->get<bool>()) {
+            out->attachedEdges |= bit;
+        }
+    }
     return true;
 }
 

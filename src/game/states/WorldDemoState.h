@@ -60,6 +60,7 @@
 #include "render/VerticalView.h"
 #include "render/FogOfWar.h"
 #include "render/Lighting.h"
+#include "render/CellLighting.h"
 #include "render/WeatherFog.h"
 #include "render/BuildingOcclusion.h"
 #include "render/WindowPeek.h"
@@ -813,9 +814,14 @@ private:
                     int groundRoomId = -1);
     world::Chunk* FindChunk(int chunkX, int chunkY) const;
     bool WorldSquareExistsAt(int wx, int wy, int z) const;
+    // M39-T3：该格 Wall 层是否有对象（用于北/西墙走向判定，近似 PZ N/E、W/S 邻格）。
+    bool WallAt(int wx, int wy, int z) const;
     int RoomIdAt(int wx, int wy, int z) const;
     int PlayerRoomId() const;
     int PlayerRoomId(int z) const;
+    // M39-T7：对齐 PZ GetEffectivePlayerRoomId —— 室内返回当前房间；
+    // 室外扒窗时返回被扒看的房间；否则 -1。
+    int EffectivePlayerRoomId() const;
     // M14-T10：对齐 PZ SetCutawayRoomsForPlayer —— 收集"当前房间 + 玩家 ±1.5 格内、
     // 位于朝向前方且视线可达的相邻房间"，作为本帧剖切房间集合。
     std::vector<int> ComputeCutawayRoomTargets() const;
@@ -839,6 +845,25 @@ private:
     void ApplyWallOcclusion(double frameDt);
     // M37-T1/T2/T5：环境暗度、局部光源叠加与预算统计（只改当帧绘制）
     void UpdateLighting(double frameDt);
+    // M39-T1：本帧世界光源（世界空间 + 屏幕距离排序），供叠加层与逐格光照共用。
+    struct WorldLightSource {
+        float wx = 0.0f;
+        float wy = 0.0f;
+        int z = 0;
+        float radius = 0.0f;
+        float intensity = 0.0f;
+        std::uint32_t color = 0xFFFFFFFFu;
+        float distanceSq = 0.0f;
+        std::size_t order = 0;
+        bool cone = false;
+        float dirX = 0.0f;
+        float dirY = 1.0f;
+        float coneHalfAngle = 0.48f;
+    };
+    std::vector<WorldLightSource> CollectWorldLightSources();
+    // M39-T1：按可见范围构建当前层逐格 4 角光照（默认关闭，不参与绘制）。
+    void BuildCellLights(const std::vector<WorldLightSource>& lights);
+    const render::CellLightSample* CellLightAt(int gx, int gy, int z) const;
     void UpdateFogOfWar();
     void UpdateHandheldLight(double frameDt);
     void ToggleHeldLight();
@@ -878,6 +903,7 @@ private:
     std::string_view m_cachedSprite;
     const std::vector<AssetProvider::Entry>* m_cachedFrames = nullptr;
     const AssetCutawayMeta* m_cachedCutaway = nullptr;
+    const AssetRenderPassMeta* m_cachedRenderPass = nullptr;
     bool m_cachedFoliage = false;
     RenderCollectSystem::ViewRect m_view;  // 本帧可见范围（世界格坐标）
     int m_collectedChunks = 0;  // 本帧进入收集的已加载 chunk 数
@@ -1362,6 +1388,9 @@ private:
     int m_floorAbove = 1;
     float m_floorBelowAlpha = render::kFloorBelowAlpha;
     float m_floorAboveAlpha = render::kFloorAboveAlpha;
+    // M39-T7：隔墙房间可见性（config render.floorRoomVisibilityCull/floorRoomHideDark）。
+    bool m_floorRoomVisibilityCull = true;
+    float m_floorRoomHideDark = 0.5f;
     bool m_verticalFov = true;
     bool m_verticalWeatherFog = true;
     render::FloorView m_floorView;
@@ -1387,6 +1416,20 @@ private:
     std::size_t m_lightRayCount = 48;
     float m_flashlightConeHalfAngle = 0.48f;
     bool m_lightingDebug = false;
+    // M39-T1/T2：逐格/逐顶点光照（config render.vertexLighting/vertexLightMaxLights/
+    // vertexLightingOverlay）。vertex 模式默认替换整屏暗度与光斑叠加，保留旧路径可回退。
+    bool m_vertexLighting = false;
+    bool m_vertexLightingOverlay = false;
+    render::LightingMode m_lightingMode = render::LightingMode::Overlay;
+    bool m_wallVertexLighting = true;
+    bool m_objectLighting = true;
+    bool m_renderMinusFloor = true;
+    bool m_southEastWallPass = true;
+    bool m_deferredCharacters = true;
+    std::size_t m_vertexLightMaxLights = 16;
+    std::vector<WorldLightSource> m_worldLights;
+    std::array<render::CellLightLayer, core::kFloorCount> m_cellLights;
+    std::size_t m_cellLightCells = 0;
     float m_lightingDarkness = 0.0f;
     float m_lightingTargetDarkness = 0.0f;
     std::size_t m_lightingCandidates = 0;

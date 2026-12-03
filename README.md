@@ -242,6 +242,7 @@ docs/       架构、开发规范、内容格式与开发日志
 - [地图格式](docs/mapformat.md)
 - [Tiled 地图导入](docs/tiled-import.md)
 - [M38 垂直世界 2.0 规划](docs/26-M38垂直世界2.0.md)
+- [M39 渲染深度对齐 2.0 规划](docs/27-M39渲染深度对齐.md)
 - [开发日志](docs/devlog.md)
 
 ## 开发状态

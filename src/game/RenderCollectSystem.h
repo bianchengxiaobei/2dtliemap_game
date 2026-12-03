@@ -300,7 +300,8 @@ public:
                         const AssetProvider& assets, const ViewRect& view,
                         const render::FloorView& floorView,
                         bool verticalCulling,
-                        std::vector<render::DrawItem>& items);
+                        std::vector<render::DrawItem>& items,
+                        bool deferredCharacters = true);
 };
 
 }  // namespace zl::game

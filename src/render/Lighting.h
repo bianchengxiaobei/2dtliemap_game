@@ -7,8 +7,31 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <string_view>
 
 namespace zl::render {
+
+// M39-T4：光照绘制模式。overlay=旧整屏暗度+光斑（M38 基线）；
+// vertex=逐格/逐顶点光照（M39-T1/T2/T3）。旧配置 render.vertexLighting 仍作为回退别名。
+enum class LightingMode : std::uint8_t {
+    Overlay = 0,
+    Vertex = 1,
+};
+
+inline LightingMode LightingModeFromString(std::string_view mode,
+                                           bool legacyVertexLighting) {
+    if (mode == "vertex") {
+        return LightingMode::Vertex;
+    }
+    if (mode == "overlay") {
+        return LightingMode::Overlay;
+    }
+    return legacyVertexLighting ? LightingMode::Vertex : LightingMode::Overlay;
+}
+
+inline const char* LightingModeName(LightingMode mode) {
+    return mode == LightingMode::Vertex ? "vertex" : "overlay";
+}
 
 inline constexpr std::size_t kMaxLightingCandidates = 32;
 inline constexpr std::size_t kMaxLightingDraws = 24;

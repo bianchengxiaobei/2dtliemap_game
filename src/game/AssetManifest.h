@@ -29,6 +29,30 @@ struct AssetCutawayMeta {
 bool ParseCutawayMeta(const nlohmann::json& node, AssetCutawayMeta* out,
                       std::string* error = nullptr);
 
+// M39-T5：逻辑名级别的可选绘制分流元数据（与 provider 绑定并列）。
+// 对齐 PZ SpriteModel：solidfloor / renderLayer==1 进地面批；alwaysDraw 低层保留。
+// 未声明时用默认值（false / 0 / false），未知字段忽略。
+struct AssetRenderPassMeta {
+    bool solidFloor = false;
+    int renderLayer = 0;
+    bool alwaysDraw = false;
+    // M39-T6：附着边（N=1/W=2/S=4/E=8）；S/E 进 renderMinusFloor 第二遍。
+    std::uint8_t attachedEdges = 0;
+};
+
+// 解析 logical.<name> 节点下的可选 solidFloor（兼容 solidfloor）/renderLayer/alwaysDraw/
+// attachedN|S|E|W。字段缺失视为默认；类型非法返回 false 并写 error，由调用方告警并忽略。
+bool ParseRenderPassMeta(const nlohmann::json& node, AssetRenderPassMeta* out,
+                         std::string* error = nullptr);
+
+// 节点是否声明了任一 M39-T5/T6 绘制分流字段（避免调用方漏掉 attached* 键）。
+inline bool HasRenderPassMetaFields(const nlohmann::json& node) {
+    return node.contains("solidFloor") || node.contains("solidfloor") ||
+           node.contains("renderLayer") || node.contains("alwaysDraw") ||
+           node.contains("attachedN") || node.contains("attachedS") ||
+           node.contains("attachedE") || node.contains("attachedW");
+}
+
 struct AssetManifestMergeStats {
     int manifestsLoaded = 0;
     int manifestsSkipped = 0;

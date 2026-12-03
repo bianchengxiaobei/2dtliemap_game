@@ -104,6 +104,16 @@ public:
         return m_foliageHashes.find(hash) != m_foliageHashes.end();
     }
 
+    // M39-T5：manifest 的可选绘制分流元数据；未声明返回 nullptr（用默认值）。
+    const AssetRenderPassMeta* RenderPass(std::string_view logical) const {
+        const auto it = m_renderPass.find(std::string(logical));
+        return it == m_renderPass.end() ? nullptr : &it->second;
+    }
+    const AssetRenderPassMeta* RenderPassByHash(std::uint32_t hash) const {
+        const auto it = m_renderPassByHash.find(hash);
+        return it == m_renderPassByHash.end() ? nullptr : it->second;
+    }
+
 private:
     std::string m_provider;
     std::unordered_map<std::string, std::vector<Entry>> m_resolved;
@@ -116,6 +126,8 @@ private:
     std::unordered_set<std::uint32_t> m_windowHashes;
     std::unordered_set<std::string> m_foliage;
     std::unordered_set<std::uint32_t> m_foliageHashes;
+    std::unordered_map<std::string, AssetRenderPassMeta> m_renderPass;
+    std::unordered_map<std::uint32_t, const AssetRenderPassMeta*> m_renderPassByHash;
 };
 
 }  // namespace zl::game

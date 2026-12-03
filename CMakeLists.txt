@@ -320,6 +320,8 @@ add_executable(ZomboidLikeTests
     tests/test_spatialindex.cpp
     tests/test_cutaway.cpp
     tests/test_lighting.cpp
+    tests/test_cell_lighting.cpp
+    tests/test_render_passes.cpp
     tests/test_fog_of_war.cpp
     tests/test_weather_fog.cpp
     tests/test_handheld_light.cpp

@@ -117,6 +117,23 @@ inline std::vector<render::WindowLightAnchor> CollectWindowLightAnchors(
     return anchors;
 }
 
+// M39-T1：按矩形范围一次性构建逐格遮挡图，供逐格光照批量复用。
+inline render::LightOccluderGrid BuildLightOccluderGridForBounds(
+    world::World& world, const AssetProvider& assets, int minX, int minY,
+    int maxX, int maxY, int z) {
+    render::LightOccluderGrid grid;
+    if (maxX < minX || maxY < minY) {
+        return grid;
+    }
+    grid.Init(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    for (int wy = minY; wy <= maxY; ++wy) {
+        for (int wx = minX; wx <= maxX; ++wx) {
+            grid.SetCell(wx, wy, LightOccluderAt(world, assets, wx, wy, z));
+        }
+    }
+    return grid;
+}
+
 inline render::LightOccluderGrid BuildLightOccluderGrid(
     world::World& world, const AssetProvider& assets, float centerX,
     float centerY, int z, float radius, float maxRadius = 32.0f) {

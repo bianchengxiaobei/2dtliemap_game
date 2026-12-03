@@ -65,7 +65,8 @@
       "cutaway": {
         "edges": ["n", "w"],
         "style": "full"
-      }
+      },
+      "alwaysDraw": true
     },
     "wall.door": {
       "own": {
@@ -74,7 +75,8 @@
           "wall_door_1",
           "wall_door_2"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "wall.window_h": {
       "own": {
@@ -83,7 +85,8 @@
           "wall_window_h_1"
         ]
       },
-      "window": true
+      "window": true,
+      "alwaysDraw": true
     },
     "wall.window_v": {
       "own": {
@@ -92,7 +95,8 @@
           "wall_window_v_1"
         ]
       },
-      "window": true
+      "window": true,
+      "alwaysDraw": true
     },
     "object.wall_h": {
       "own": {
@@ -100,7 +104,8 @@
         "frames": [
           "wall_wood_h_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.wall_v": {
       "own": {
@@ -108,7 +113,8 @@
         "frames": [
           "wall_wood_v_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.door_closed_h": {
       "own": {
@@ -116,7 +122,8 @@
         "frames": [
           "door_wood_closed_h_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.door_closed_v": {
       "own": {
@@ -124,7 +131,8 @@
         "frames": [
           "door_wood_closed_v_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.door_open_h": {
       "own": {
@@ -132,7 +140,8 @@
         "frames": [
           "door_wood_open_h_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.door_open_v": {
       "own": {
@@ -140,7 +149,8 @@
         "frames": [
           "door_wood_open_v_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "decor.grass_tuft": {
       "own": {
@@ -196,7 +206,8 @@
         "frames": [
           "stairs_bottom_n_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.stairs_bottom_w": {
       "own": {
@@ -204,7 +215,8 @@
         "frames": [
           "stairs_bottom_w_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.stairs_top_n": {
       "own": {
@@ -212,7 +224,8 @@
         "frames": [
           "stairs_top_n_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.stairs_top_w": {
       "own": {
@@ -220,7 +233,8 @@
         "frames": [
           "stairs_top_w_1"
         ]
-      }
+      },
+      "alwaysDraw": true
     },
     "object.campfire": {
       "own": {
@@ -332,7 +346,8 @@
         "frames": [
           "barricade_1"
         ]
-      }
+      },
+      "attachedS": true
     },
     "object.radio": {
       "own": {
@@ -357,7 +372,8 @@
           "floor_dirt_1",
           "floor_dirt_2"
         ]
-      }
+      },
+      "renderLayer": 1
     },
     "object.generator": {
       "own": {
@@ -381,7 +397,8 @@
         "frames": [
           "barricade_1"
         ]
-      }
+      },
+      "renderLayer": 1
     },
     "object.floodlight": {
       "own": {

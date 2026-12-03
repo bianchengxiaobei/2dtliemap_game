@@ -17,7 +17,8 @@ void RenderCollectSystem::Collect(ecs::EcsWorld& world, const ecs::SpatialIndex&
                                   const AssetProvider& assets, const ViewRect& view,
                                   const render::FloorView& floorView,
                                   bool verticalCulling,
-                                  std::vector<render::DrawItem>& items) {
+                                  std::vector<render::DrawItem>& items,
+                                  bool deferredCharacters) {
     entt::registry& registry = world.Registry();
     const int cx0 = world::FloorDiv(view.gxMin, core::kChunkSize);
     const int cx1 = world::FloorDiv(view.gxMax, core::kChunkSize);
@@ -127,7 +128,15 @@ void RenderCollectSystem::Collect(ecs::EcsWorld& world, const ecs::SpatialIndex&
                 item.rect.x = centerX - item.rect.w * 0.5f;
                 item.rect.y = bottom - item.rect.h;
             }
-        }        items.push_back(item);
+        }
+        // M39-T6：倒地/尸体按 PZ bOnFloor/prone 进入延迟通道（先于站立角色/普通对象）。
+        if (deferredCharacters &&
+            (registry.try_get<ecs::Dying>(e) != nullptr ||
+             registry.try_get<ecs::Corpse>(e) != nullptr)) {
+            item.renderPass = render::RenderPass::Deferred;
+            item.deferred = true;
+        }
+        items.push_back(item);
     });
 }
 

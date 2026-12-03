@@ -125,6 +125,7 @@
 #include "render/FoliageFlatten.h"
 #include "render/Lighting.h"
 #include "render/RoofCull.h"
+#include "render/RoomVisibility.h"
 #include "render/SpriteBatch.h"
 #include "render/WeatherFog.h"
 #include "render/WeatherFogQuality.h"
@@ -579,6 +580,11 @@ void WorldDemoState::OnEnter() {
         static_cast<float>(config.Get<double>("render.floorAboveAlpha",
                                               render::kFloorAboveAlpha)),
         0.0f, 1.0f);
+    m_floorRoomVisibilityCull =
+        config.Get<bool>("render.floorRoomVisibilityCull", true);
+    m_floorRoomHideDark = std::clamp(
+        static_cast<float>(config.Get<double>("render.floorRoomHideDark", 0.5)),
+        0.0f, 1.0f);
     m_verticalFov = config.Get<bool>("render.verticalFov", true);
     m_verticalWeatherFog =
         config.Get<bool>("render.verticalWeatherFog", true);
@@ -629,6 +635,30 @@ void WorldDemoState::OnEnter() {
             3.14159265358979323846f / 360.0f,
         0.10f, 1.50f);
     m_lightingDebug = config.Get<bool>("render.lightingDebug", false);
+    // M39-T4：lightingMode=overlay|vertex 为权威开关；未配置时才回退到旧
+    // render.vertexLighting 别名，避免旧配置被默认 "overlay" 意外覆盖。
+    const std::string lightingMode =
+        config.Has("render.lightingMode")
+            ? config.Get<std::string>("render.lightingMode", "")
+            : std::string();
+    m_lightingMode = render::LightingModeFromString(
+        lightingMode, config.Get<bool>("render.vertexLighting", false));
+    m_vertexLighting = m_lightingMode == render::LightingMode::Vertex;
+    m_vertexLightingOverlay =
+        config.Get<bool>("render.vertexLightingOverlay", false);
+    m_wallVertexLighting = config.Get<bool>("render.wallVertexLighting", true);
+    m_objectLighting = config.Get<bool>("render.objectLighting", true);
+    m_renderMinusFloor = config.Get<bool>("render.renderMinusFloor", true);
+    m_southEastWallPass = config.Get<bool>("render.southEastWallPass", true);
+    m_deferredCharacters = config.Get<bool>("render.deferredCharacters", true);
+    m_vertexLightMaxLights = static_cast<std::size_t>(
+        std::clamp(config.Get<int>("render.vertexLightMaxLights", 16), 0,
+                   static_cast<int>(render::kMaxLightingCandidates)));
+    m_worldLights.clear();
+    m_cellLights.fill(render::CellLightLayer{});
+    m_cellLightCells = 0;
+    ZL_INFO("render", "光照模式={}（legacy overlay={}）",
+            render::LightingModeName(m_lightingMode), m_vertexLightingOverlay);
     m_lightingDarkness = 0.0f;
     m_lightingTargetDarkness = 0.0f;
     m_fogOfWar = config.Get<bool>("render.fogOfWar", true);
@@ -26906,7 +26936,8 @@ void WorldDemoState::OnFrame(double frameDt, double alpha) {
     // M4-T2：ECS 实体 → 同列表的"高度精灵"通道；之后统一全局画家序排序
     if (m_ctx.ecs != nullptr && m_ctx.spatialIndex != nullptr) {
         RenderCollectSystem::Collect(*m_ctx.ecs, *m_ctx.spatialIndex, *m_ctx.assets,
-                                     m_view, m_floorView, m_verticalCulling, m_items);
+                                     m_view, m_floorView, m_verticalCulling, m_items,
+                                     m_deferredCharacters);
     }
     const auto afterEntityCollect = Clock::now();
     // M6-T5：手持武器（装备槽 → 玩家旁图标；画在同格角色之上）
@@ -28062,6 +28093,7 @@ void WorldDemoState::PushObject(const world::SquareObject& object, int wx, int w
         m_cachedSprite = object.sprite;
         m_cachedFrames = m_ctx.assets->Frames(object.sprite);
         m_cachedCutaway = m_ctx.assets->Cutaway(object.sprite);
+        m_cachedRenderPass = m_ctx.assets->RenderPass(object.sprite);
         m_cachedFoliage = m_ctx.assets->IsFoliage(object.sprite);
     }
     const std::vector<AssetProvider::Entry>* frames = m_cachedFrames;
@@ -28089,8 +28121,45 @@ void WorldDemoState::PushObject(const world::SquareObject& object, int wx, int w
                      ? render::ApplyFloorAlpha(0xffffffffu, z, m_floorView.playerZ,
                                                m_floorBelowAlpha, m_floorAboveAlpha)
                      : (z >= 1 ? kUpperZColor : 0xffffffffu);
-    // 两段式：仅 z=0 的地面进"地面批"；其余（含 z≥1 的一切）走全局画家序
-    item.stage = (z == 0 && layer == world::SquareLayer::Floor) ? 0 : 1;
+    // M39-T5：按 PZ solidfloor / renderLayer==1 分到地面批，Mark 层作为贴地装饰；
+    // 低于玩家当前层的普通对象按 alwaysDraw 剔除（render.renderMinusFloor 可整体回退）。
+    const AssetRenderPassMeta* passMeta = m_cachedRenderPass;
+    const bool solidFloor = passMeta != nullptr && passMeta->solidFloor;
+    const int renderLayer = passMeta != nullptr ? passMeta->renderLayer : 0;
+    const bool alwaysDraw = passMeta != nullptr && passMeta->alwaysDraw;
+    // M39-T6：附着边优先 manifest，其次对象偏移，再按逻辑名/可剖边推断（N/W 为默认）。
+    std::uint8_t attachedEdges = passMeta != nullptr ? passMeta->attachedEdges : 0;
+    if (attachedEdges == 0) {
+        if (object.offsetY > 0) {
+            attachedEdges |= render::kAttachedSouth;
+        } else if (object.offsetY < 0) {
+            attachedEdges |= render::kAttachedNorth;
+        }
+        if (object.offsetX > 0) {
+            attachedEdges |= render::kAttachedEast;
+        } else if (object.offsetX < 0) {
+            attachedEdges |= render::kAttachedWest;
+        }
+    }
+    if (attachedEdges == 0) {
+        attachedEdges = render::InferAttachedEdgesFromLogicalName(object.sprite);
+    }
+    if (attachedEdges == 0 && m_cachedCutaway != nullptr) {
+        attachedEdges = m_cachedCutaway->edges;
+    }
+    const render::RenderPass renderPass = render::ClassifyWorldRenderPass(
+        static_cast<int>(layer), solidFloor, renderLayer, attachedEdges,
+        m_renderMinusFloor, m_southEastWallPass);
+    if (m_verticalCulling && m_renderMinusFloor &&
+        render::SkipLowerFloorObject(renderPass, z, m_floorView.currentZ, alwaysDraw,
+                                     m_renderMinusFloor)) {
+        return;
+    }
+    item.renderPass = renderPass;
+    item.attachedEdges = attachedEdges;
+    item.alwaysDraw = alwaysDraw;
+    // 两段式：地面批只收 z=0 的地面精灵；其余（含 z≥1 的一切）走全局画家序
+    item.stage = (z == 0 && renderPass == render::RenderPass::Floor) ? 0 : 1;
     item.z = z;
     item.floorRelative = z - m_floorView.playerZ;
     item.currentFloor = z == m_floorView.playerZ;
@@ -28106,6 +28175,15 @@ void WorldDemoState::PushObject(const world::SquareObject& object, int wx, int w
         item.cutawayEdges = m_cachedCutaway->edges;
         item.cutawayStyle = static_cast<std::uint8_t>(m_cachedCutaway->style);
     }
+    // M39-T2：地面批走逐顶点光照；无对应格数据时回退到单色 DrawSprite。
+    if (item.stage == 0 && m_vertexLighting) {
+        if (const render::CellLightSample* cell = CellLightAt(wx, wy, z);
+            cell != nullptr) {
+            item.cornerColor =
+                render::CellLightQuadColors(*cell, item.color >> 24U);
+            item.vertexLit = true;
+        }
+    }
     m_items.push_back(item);
 }
 
@@ -28114,6 +28192,7 @@ void WorldDemoState::CollectWorld() {
     m_cachedSprite = {};
     m_cachedFrames = nullptr;
     m_cachedCutaway = nullptr;
+    m_cachedRenderPass = nullptr;
     m_cachedFoliage = false;
     m_collectedChunks = 0;
     m_missingChunks = 0;
@@ -28150,6 +28229,18 @@ void WorldDemoState::CollectWorld() {
     const int gxMax = m_view.gxMax;
     const int gyMin = m_view.gyMin;
     const int gyMax = m_view.gyMax;
+
+    // M39-T2：先收集本帧光源并构建当前层逐格光照，保证本帧地形收集直接取用；
+    // 逐格光照默认关闭，关闭时清空并完全走旧的单色/叠加层路径。
+    m_worldLights = CollectWorldLightSources();
+    if (m_vertexLighting) {
+        BuildCellLights(m_worldLights);
+    } else {
+        for (render::CellLightLayer& layer : m_cellLights) {
+            layer = render::CellLightLayer{};
+        }
+        m_cellLightCells = 0;
+    }
 
     const int cx0 = world::FloorDiv(gxMin, core::kChunkSize);
     const int cx1 = world::FloorDiv(gxMax, core::kChunkSize);
@@ -28219,6 +28310,21 @@ bool WorldDemoState::WorldSquareExistsAt(int wx, int wy, int z) const {
     return !chunk->Square(local.lx, local.ly, z).IsEmpty();
 }
 
+bool WorldDemoState::WallAt(int wx, int wy, int z) const {
+    if (m_ctx.world == nullptr || !core::IsValidZ(z)) {
+        return false;
+    }
+    const world::ChunkCoord cc = world::ChunkOf(wx, wy);
+    const world::Chunk* chunk = FindChunk(cc.cx, cc.cy);
+    if (chunk == nullptr || chunk->State() != world::ChunkState::Loaded) {
+        return false;
+    }
+    const world::SquareLocal local = world::SquareLocalOf(wx, wy);
+    return !chunk->Square(local.lx, local.ly, z)
+                .Layer(world::SquareLayer::Wall)
+                .empty();
+}
+
 int WorldDemoState::RoomIdAt(int wx, int wy, int z) const {
     if (m_ctx.world == nullptr || !core::IsValidZ(z)) {
         return -1;
@@ -28286,6 +28392,47 @@ int WorldDemoState::PlayerRoomId() const {
         return -1;
     }
     return PlayerRoomId(pos->z);
+}
+
+int WorldDemoState::EffectivePlayerRoomId() const {
+    if (m_ctx.ecs == nullptr || m_player == entt::null) {
+        return -1;
+    }
+    const auto* pos = m_ctx.ecs->Registry().try_get<ecs::Position>(m_player);
+    if (pos == nullptr || !std::isfinite(pos->x) || !std::isfinite(pos->y)) {
+        return -1;
+    }
+    const int direct = PlayerRoomId(pos->z);
+    if (direct >= 0) {
+        return direct;
+    }
+    if (!m_windowPeek) {
+        return -1;
+    }
+    float forwardX = 0.0f;
+    float forwardY = 1.0f;
+    if (const auto* facing = m_ctx.ecs->Registry().try_get<ecs::Facing>(m_player);
+        facing != nullptr) {
+        switch (facing->dir) {
+            case ecs::Direction::Down:
+                forwardX = 0.0f;
+                forwardY = 1.0f;
+                break;
+            case ecs::Direction::Left:
+                forwardX = -1.0f;
+                forwardY = 0.0f;
+                break;
+            case ecs::Direction::Right:
+                forwardX = 1.0f;
+                forwardY = 0.0f;
+                break;
+            case ecs::Direction::Up:
+                forwardX = 0.0f;
+                forwardY = -1.0f;
+                break;
+        }
+    }
+    return FindWindowPeekRoom(pos->x, pos->y, pos->z, forwardX, forwardY);
 }
 
 int WorldDemoState::FindWindowPeekRoom(float px, float py, int z, float facingX,
@@ -28950,6 +29097,85 @@ void WorldDemoState::UpdateLighting(double frameDt) {
     }
 }
 
+void WorldDemoState::BuildCellLights(
+    const std::vector<WorldLightSource>& lights) {
+    m_cellLightCells = 0;
+    for (render::CellLightLayer& layer : m_cellLights) {
+        layer = render::CellLightLayer{};
+    }
+    if (!m_vertexLighting || m_ctx.camera == nullptr || m_ctx.world == nullptr ||
+        m_ctx.assets == nullptr) {
+        return;
+    }
+    const int minX = m_view.gxMin - 1;
+    const int maxX = m_view.gxMax + 1;
+    const int minY = m_view.gyMin - 1;
+    const int maxY = m_view.gyMax + 1;
+    if (maxX < minX || maxY < minY) {
+        return;
+    }
+    std::vector<render::CellLightSource> sources;
+    sources.reserve(lights.size());
+    for (const WorldLightSource& entry : lights) {
+        render::CellLightSource source;
+        source.x = entry.wx;
+        source.y = entry.wy;
+        source.z = entry.z;
+        source.radius = entry.radius;
+        source.intensity = entry.intensity;
+        const render::CellLightColor color =
+            render::LightColorFromPacked(entry.color);
+        source.r = color.r;
+        source.g = color.g;
+        source.b = color.b;
+        source.cone = entry.cone;
+        source.dirX = entry.dirX;
+        source.dirY = entry.dirY;
+        source.halfAngle = entry.coneHalfAngle;
+        sources.push_back(source);
+    }
+    const float windowTransmission = render::WindowLightTransmission(
+        m_lightWindowTransmission, m_lightWindowSillThickness,
+        m_lightWindowCurtainThickness);
+    const int z = m_floorView.currentZ;
+    if (!core::IsValidZ(z)) {
+        return;
+    }
+    const render::LightOccluderGrid grid = BuildLightOccluderGridForBounds(
+        *m_ctx.world, *m_ctx.assets, minX - 1, minY - 1, maxX + 1, maxY + 1, z);
+    render::CellLightLayer& layer =
+        m_cellLights[static_cast<std::size_t>(core::FloorIndex(z))];
+    layer.Init(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    const float ambient = std::clamp(1.0f - m_lightingDarkness, 0.0f, 1.0f);
+    for (int gy = minY; gy <= maxY; ++gy) {
+        for (int gx = minX; gx <= maxX; ++gx) {
+            bool seen = true;
+            bool couldSee = true;
+            if (const render::FogCellState* fog = FogCellAt(gx, gy, z);
+                fog != nullptr) {
+                seen = fog->seen;
+                couldSee = fog->seen || fog->visible;
+            }
+            render::CellLightSample* cell = layer.At(gx, gy);
+            if (cell == nullptr) {
+                continue;
+            }
+            *cell = render::BuildCellLight(
+                gx, gy, z, ambient, sources.data(), sources.size(), &grid,
+                windowTransmission, m_vertexLightMaxLights, seen, couldSee);
+            ++m_cellLightCells;
+        }
+    }
+}
+
+const render::CellLightSample* WorldDemoState::CellLightAt(int gx, int gy,
+                                                           int z) const {
+    if (!core::IsValidZ(z)) {
+        return nullptr;
+    }
+    return m_cellLights[static_cast<std::size_t>(core::FloorIndex(z))].At(gx, gy);
+}
+
 void WorldDemoState::UpdateHandheldLight(double frameDt) {
     if (!(frameDt > 0.0) || m_ctx.ecs == nullptr || m_ctx.items == nullptr ||
         m_player == entt::null) {
@@ -29283,13 +29509,18 @@ std::uint32_t WorldDemoState::ApplyFogTint(std::uint32_t color, int gx, int gy,
     if (!cell->seen && !player) {
         return color & 0x00FFFFFFu;
     }
-    const float ambient = std::clamp(1.0f - m_lightingDarkness, 0.0f, 1.0f);
-    float brightness =
-        std::clamp(1.0f - cell->drawShade, 0.0f, 1.0f) *
-        (0.35f + 0.65f * ambient);
-    brightness = std::clamp(
-        brightness + std::clamp(cell->light, 0.0f, 1.5f) * 0.45f,
-        0.0f, 1.0f);
+    // M39-T3：vertex 模式下环境/局部光已进入逐格光照，这里只保留视野雾遮罩，
+    // 避免与 CellLight 重复压暗；无逐格数据的层（如未建光的其他层）保持 M37 叠乘。
+    float brightness = std::clamp(1.0f - cell->drawShade, 0.0f, 1.0f);
+    const bool vertexCell =
+        m_vertexLighting && CellLightAt(gx, gy, z) != nullptr;
+    if (!vertexCell) {
+        const float ambient = std::clamp(1.0f - m_lightingDarkness, 0.0f, 1.0f);
+        brightness *= (0.35f + 0.65f * ambient);
+        brightness = std::clamp(
+            brightness + std::clamp(cell->light, 0.0f, 1.5f) * 0.45f,
+            0.0f, 1.0f);
+    }
     if (player) {
         brightness = std::max(brightness, 0.72f);
     }
@@ -29865,53 +30096,29 @@ void WorldDemoState::DrawWeatherFogLegacy(render::SpriteBatch& batch,
     }
 }
 
-void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
+std::vector<WorldDemoState::WorldLightSource>
+WorldDemoState::CollectWorldLightSources() {
+    std::vector<WorldLightSource> candidates;
     m_lightingCandidates = 0;
-    m_lightingDrawn = 0;
     m_lightingCandidateBudget = 0;
     if (!m_lighting || m_ctx.camera == nullptr) {
-        return;
+        return candidates;
     }
     const render::Camera& camera = *m_ctx.camera;
     const glm::vec2 center = camera.Center();
-    const glm::vec2 size = camera.VisibleSize() + glm::vec2(1024.0f, 1024.0f);
-    const std::uint32_t darkness = static_cast<std::uint32_t>(
-        std::clamp(m_lightingDarkness, 0.0f, 0.95f) * 255.0f + 0.5f);
-    if (darkness > 0) {
-        batch.DrawRectFill(center.x - size.x * 0.5f,
-                           center.y - size.y * 0.5f, size.x, size.y,
-                           darkness << 24U);
-    }
-
     m_lightingCandidateBudget = render::LightingCandidateLimit(
         m_lightingMaxLights, m_lightingGlows);
     if (m_lightingCandidateBudget == 0) {
-        return;
+        return candidates;
     }
-
-    struct LightCandidate {
-        float wx = 0.0f;
-        float wy = 0.0f;
-        int z = 0;
-        float radius = 0.0f;
-        float intensity = 0.0f;
-        std::uint32_t color = 0xFFFFFFFFu;
-        float distanceSq = 0.0f;
-        std::size_t order = 0;
-        bool cone = false;
-        float dirX = 0.0f;
-        float dirY = 1.0f;
-        float coneHalfAngle = 0.48f;
-    };
-    std::vector<LightCandidate> candidates;
     candidates.reserve(m_lightingCandidateBudget);
-    const auto addCandidate = [&](const LightCandidate& candidate) {
+    const auto addCandidate = [&](const WorldLightSource& candidate) {
         if (candidate.radius <= 0.0f ||
             !render::LightReachesFloor(candidate.z, m_floorView.currentZ) ||
             !m_view.Contains(candidate.wx, candidate.wy)) {
             return;
         }
-        LightCandidate next = candidate;
+        WorldLightSource next = candidate;
         next.order = candidates.size();
         const glm::vec2 p = render::ToScreen(next.wx, next.wy, next.z);
         const float dx = p.x - center.x;
@@ -29923,7 +30130,7 @@ void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
         }
         auto farthest = std::max_element(
             candidates.begin(), candidates.end(),
-            [](const LightCandidate& a, const LightCandidate& b) {
+            [](const WorldLightSource& a, const WorldLightSource& b) {
                 return a.distanceSq < b.distanceSq;
             });
         if (farthest == candidates.end() || next.distanceSq >= farthest->distanceSq) {
@@ -29938,7 +30145,7 @@ void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
     const auto addCone = [&](float wx, float wy, int z, float radius,
                              std::uint32_t color, float intensity, float dirX,
                              float dirY, float halfAngle) {
-        LightCandidate candidate;
+        WorldLightSource candidate;
         candidate.wx = wx;
         candidate.wy = wy;
         candidate.z = z;
@@ -29951,10 +30158,6 @@ void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
         candidate.coneHalfAngle = halfAngle;
         addCandidate(candidate);
     };
-
-    const float windowTransmission = render::WindowLightTransmission(
-        m_lightWindowTransmission, m_lightWindowSillThickness,
-        m_lightWindowCurtainThickness);
 
     if (m_ctx.ecs != nullptr) {
         m_ctx.ecs->Registry().view<ecs::FireSource, ecs::FireAnchor>().each(
@@ -30104,20 +30307,47 @@ void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
     }
 
     std::stable_sort(candidates.begin(), candidates.end(),
-                     [](const LightCandidate& a, const LightCandidate& b) {
+                     [](const WorldLightSource& a, const WorldLightSource& b) {
                          if (a.distanceSq != b.distanceSq) {
                              return a.distanceSq < b.distanceSq;
                          }
                          return a.order < b.order;
                      });
     m_lightingCandidates = candidates.size();
+    return candidates;
+}
+
+void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
+    m_lightingDrawn = 0;
+    if (!m_lighting || m_ctx.camera == nullptr) {
+        return;
+    }
+    const render::Camera& camera = *m_ctx.camera;
+    const glm::vec2 center = camera.Center();
+    const glm::vec2 size = camera.VisibleSize() + glm::vec2(1024.0f, 1024.0f);
+    // M39-T2：vertex 模式用逐顶点光照替代整屏暗度；仅调试时叠旧路径。
+    const bool legacyOverlay = !m_vertexLighting || m_vertexLightingOverlay;
+    const std::uint32_t darkness = static_cast<std::uint32_t>(
+        std::clamp(m_lightingDarkness, 0.0f, 0.95f) * 255.0f + 0.5f);
+    if (legacyOverlay && darkness > 0) {
+        batch.DrawRectFill(center.x - size.x * 0.5f,
+                           center.y - size.y * 0.5f, size.x, size.y,
+                           darkness << 24U);
+    }
+    const std::vector<WorldLightSource>& candidates = m_worldLights;
+    if (candidates.empty()) {
+        return;
+    }
+    const float windowTransmission = render::WindowLightTransmission(
+        m_lightWindowTransmission, m_lightWindowSillThickness,
+        m_lightWindowCurtainThickness);
 
     for (render::FogLayerState& layer : m_fogLayers) {
         for (render::FogCellState& cell : layer.cells) {
             cell.light = 0.0f;
         }
     }
-    for (const LightCandidate& glow : candidates) {
+    for (const WorldLightSource& glow : candidates) {
         if (!core::IsValidZ(glow.z)) {
             continue;
         }
@@ -30169,6 +30399,10 @@ void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
             }
         }
     }
+    // 逐顶点模式下地板已带光照；光斑多边形只服务旧的整屏叠加路径。
+    if (!legacyOverlay) {
+        return;
+    }
 
     const auto withAlpha = [](std::uint32_t color, float alpha) {
         const std::uint32_t a = static_cast<std::uint32_t>(
@@ -30181,7 +30415,7 @@ void WorldDemoState::DrawLightingOverlay(render::SpriteBatch& batch) {
     const float scale = std::max(0.05f, m_lightingGlowScale);
     const std::size_t budget = render::LightingDrawBudget(candidates.size());
     const bgfx::TextureHandle softTexture = batch.SoftParticleTexture();
-    for (const LightCandidate& glow : candidates) {
+    for (const WorldLightSource& glow : candidates) {
         if (m_lightingDrawn >= budget) {
             break;
         }
@@ -30248,6 +30482,20 @@ void WorldDemoState::DrawWorld() {
         m_ctx.ecs->Alive(m_player)) {
         playerId = m_ctx.ecs->IdOf(m_player).id;
     }
+    // M39-T7：预先算好有效玩家房间与遮挡建筑外扩 1 格矩形，避免逐项查找。
+    const int playerRoom =
+        m_floorRoomVisibilityCull ? EffectivePlayerRoomId() : -1;
+    std::vector<std::array<int, 4>> occluderRects;
+    if (m_floorRoomVisibilityCull && !m_occluders.empty()) {
+        occluderRects.reserve(m_occluders.size());
+        for (const int id : m_occluders) {
+            if (const render::BuildingInfo* building = FindBuilding(id);
+                building != nullptr) {
+                occluderRects.push_back(
+                    {building->minX, building->minY, building->maxX, building->maxY});
+            }
+        }
+    }
     const auto drawWorldItem = [&](const render::DrawItem& item, bool tinted) {
         const render::SpriteRect& rect = item.rect;
         if (rect.x + rect.w < minW.x || rect.x > maxW.x ||
@@ -30256,16 +30504,72 @@ void WorldDemoState::DrawWorld() {
         }
         const int gx = item.gx;
         const int gy = item.diag - item.gx;
+        // M39-T7：看不到 + 房间不同 + 可见度低 → 不画（等价 alpha 0）；
+        // 玩家在室外且该格属于会遮挡玩家的建筑时保留地面（PZ 剖墙后避免空洞）。
+        if (m_floorRoomVisibilityCull && item.z == 0 && item.roomId >= 0) {
+            bool buildingOccludes = false;
+            for (const std::array<int, 4>& r : occluderRects) {
+                if (gx >= r[0] - 1 && gx <= r[2] + 1 && gy >= r[1] - 1 &&
+                    gy <= r[3] + 1) {
+                    buildingOccludes = true;
+                    break;
+                }
+            }
+            if (const render::FogCellState* fog = FogCellAt(gx, gy, item.z);
+                fog != nullptr &&
+                render::RoomVisibilityHides(item.roomId, playerRoom, item.z,
+                                            fog->visible, 1.0f - fog->drawShade,
+                                            buildingOccludes,
+                                            m_floorRoomHideDark)) {
+                return;
+            }
+        }
         const bool player =
             playerId != 0 &&
             item.layer >= RenderCollectSystem::kEntityLayerBase &&
             item.tieBreaker == playerId;
         const bool floorFogTint = tinted && FogLayerAt(item.z) != nullptr;
-        const std::uint32_t color =
-            floorFogTint ? ApplyFogTint(item.color, gx, gy, item.z, player)
-                         : item.color;
-        batch.DrawSprite(item.texture, rect, item.u0, item.v0, item.u1, item.v1,
-                         color);
+        if (item.vertexLit) {
+            batch.DrawQuadGradient(
+                item.texture, rect.x, rect.y, rect.w, rect.h, item.u0, item.v0,
+                item.u1, item.v1, item.cornerColor[0], item.cornerColor[1],
+                item.cornerColor[2], item.cornerColor[3]);
+        } else {
+            const render::CellLightSample* cell =
+                m_vertexLighting ? CellLightAt(gx, gy, item.z) : nullptr;
+            const bool wall =
+                item.layer == static_cast<int>(world::SquareLayer::Wall);
+            if (cell != nullptr && wall && m_wallVertexLighting) {
+                // M39-T3：北墙取 PZ DoWallLightingN 的 0/1 两角，西墙取 W 的 0/3。
+                // 走向按邻墙近似：东邻有墙=南北走向(N)，否则南邻有墙=东西走向(W)。
+                const bool northRun = WallAt(gx + 1, gy, item.z);
+                const bool westRun = WallAt(gx, gy + 1, item.z);
+                const bool north = northRun || !westRun;
+                std::array<std::uint32_t, 4> quad =
+                    render::CellLightWallQuadColors(*cell, item.color >> 24U,
+                                                    north);
+                if (floorFogTint) {
+                    for (std::uint32_t& color : quad) {
+                        color = ApplyFogTint(color, gx, gy, item.z, player);
+                    }
+                }
+                batch.DrawQuadGradient(item.texture, rect.x, rect.y, rect.w,
+                                       rect.h, item.u0, item.v0, item.u1,
+                                       item.v1, quad[0], quad[1], quad[2],
+                                       quad[3]);
+            } else {
+                std::uint32_t base = item.color;
+                if (cell != nullptr && m_objectLighting) {
+                    base = render::CellLightMultiply(
+                        base, render::CellLightAverage(*cell));
+                }
+                const std::uint32_t color =
+                    floorFogTint ? ApplyFogTint(base, gx, gy, item.z, player)
+                                 : base;
+                batch.DrawSprite(item.texture, rect, item.u0, item.v0, item.u1,
+                                 item.v1, color);
+            }
+        }
         if (item.stage == 1) {
             const auto found = m_vehicleDamageVisuals.find(item.tieBreaker);
             if (found != m_vehicleDamageVisuals.end()) {

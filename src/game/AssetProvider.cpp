@@ -106,6 +106,8 @@ bool AssetProvider::Init(const std::string& manifestPath, const std::string& pro
     m_windowHashes.clear();
     m_foliage.clear();
     m_foliageHashes.clear();
+    m_renderPass.clear();
+    m_renderPassByHash.clear();
 
     std::vector<std::filesystem::path> modPaths;
     modPaths.reserve(modManifestPaths.size());
@@ -132,6 +134,7 @@ bool AssetProvider::Init(const std::string& manifestPath, const std::string& pro
     int cutawayCount = 0;
     int windowCount = 0;
     int foliageCount = 0;
+    int renderPassCount = 0;
     for (const auto& [logicalName, providers] : logicalIt->items()) {
         ResolvedBinding resolved;
         const auto chosenIt = providers.find(m_provider);
@@ -210,6 +213,17 @@ bool AssetProvider::Init(const std::string& manifestPath, const std::string& pro
                 ZL_WARN("assets", "忽略非法 foliage 元数据（应为 bool）: {}", logicalName);
             }
         }
+        if (HasRenderPassMetaFields(providers)) {
+            AssetRenderPassMeta meta;
+            std::string renderPassError;
+            if (ParseRenderPassMeta(providers, &meta, &renderPassError)) {
+                m_renderPass.emplace(logicalName, meta);
+                ++renderPassCount;
+            } else {
+                ZL_WARN("assets", "忽略非法绘制分流元数据: {}（{}）", logicalName,
+                        renderPassError);
+            }
+        }
     }
 
     for (const auto& [logicalName, entries] : m_resolved) {
@@ -229,12 +243,16 @@ bool AssetProvider::Init(const std::string& manifestPath, const std::string& pro
     for (const std::string& logicalName : m_foliage) {
         m_foliageHashes.insert(ecs::HashName(logicalName));
     }
+    for (const auto& [logicalName, meta] : m_renderPass) {
+        m_renderPassByHash.emplace(ecs::HashName(logicalName), &meta);
+    }
 
     ZL_INFO("assets",
             "AssetProvider 就绪：provider={}，逻辑资源 {} 项（own 回退 {} 项，动画集 {} 项，"
-            "可剖 {} 项，窗 {} 项，植被 {} 项，mod 清单 {}，新增绑定 {}）",
+            "可剖 {} 项，窗 {} 项，植被 {} 项，绘制分流 {} 项，mod 清单 {}，新增绑定 {}）",
             m_provider, m_resolved.size(), fallbackCount, animationCount, cutawayCount,
-            windowCount, foliageCount, mergeStats.manifestsLoaded, mergeStats.bindingsAdded);
+            windowCount, foliageCount, renderPassCount, mergeStats.manifestsLoaded,
+            mergeStats.bindingsAdded);
     if (mergeStats.manifestsSkipped > 0 || mergeStats.bindingsSkipped > 0) {
         ZL_WARN("assets", "mod 资源清单跳过：清单 {}，绑定 {}",
                 mergeStats.manifestsSkipped, mergeStats.bindingsSkipped);
