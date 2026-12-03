@@ -72,6 +72,16 @@ public:
     static constexpr int kSquareCount = core::kSquaresPerChunkAllZ;
 
     std::uint16_t NonEmptyZMask() const { return m_nonEmptyZMask; }
+    // M39-T10：渲染上限（PZ IsoChunk.maxLevel 的只读近似）。无数据返回 kMinZ-1，
+    // 以区别于“只含负层”的合法 maxLevel=-1。
+    int MaxLevel() const {
+        for (int z = core::kMaxZ - 1; z >= core::kMinZ; --z) {
+            if ((m_nonEmptyZMask & core::FloorMaskBit(z)) != 0) {
+                return z;
+            }
+        }
+        return core::kMinZ - 1;
+    }
     void MarkZUsed(int z) {
         if (core::IsValidZ(z)) {
             m_nonEmptyZMask |= core::FloorMaskBit(z);

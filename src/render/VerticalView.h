@@ -57,6 +57,18 @@ inline FloorView AllFloors(int playerZ, bool basementEnabled = true) {
     return view;
 }
 
+// M39-T10：用已加载 chunk 的 maxLevel 收窄渲染上限；玩家当前层始终保留，
+// 避免 chunk 数据缺失时把玩家自身楼层裁掉。
+inline FloorView ClampFloorsToMaxLevel(FloorView view, int maxLevel) {
+    if (maxLevel < core::kMinZ) {
+        return view;
+    }
+    const int clamped = std::clamp(maxLevel, core::kMinZ, core::kMaxZ - 1);
+    view.maxZ = std::max(view.currentZ, std::min(view.maxZ, clamped));
+    view.minZ = std::min(view.minZ, view.maxZ);
+    return view;
+}
+
 inline float FloorAlphaFor(int z, int playerZ, float belowAlpha = kFloorBelowAlpha,
                            float aboveAlpha = kFloorAboveAlpha) {
     if (z == playerZ) {

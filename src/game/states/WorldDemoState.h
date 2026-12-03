@@ -631,6 +631,7 @@ private:
     void ToggleEquipWeapon();       // R：主手武器 ↔ 背包第一件武器（换装/卸下）
     void DropFirstItem();           // G：丢弃背包第一堆（整堆落地面）
     void AppendActorPresentation();  // 装备/动作表现：收集后追加 DrawItem（排序前）
+    void AppendCharacterShadows();   // M39-T12：可选 2D 角色/载具椭圆阴影（排序前）
     void RefreshInventory();
     void HandleInventoryAction(const ui::InventoryAction& action);
     void UpdateCrafting(float tickDt);
@@ -817,6 +818,9 @@ private:
     // M39-T3：该格 Wall 层是否有对象（用于北/西墙走向判定，近似 PZ N/E、W/S 邻格）。
     bool WallAt(int wx, int wy, int z) const;
     int RoomIdAt(int wx, int wy, int z) const;
+    // M39-T10：上层溶解探针（玩家自建地板/楼梯）。
+    bool SquareHasPlayerBuiltFloor(int wx, int wy, int z) const;
+    bool SquareHasStairs(int wx, int wy, int z) const;
     int PlayerRoomId() const;
     int PlayerRoomId(int z) const;
     // M39-T7：对齐 PZ GetEffectivePlayerRoomId —— 室内返回当前房间；
@@ -1382,6 +1386,12 @@ private:
     float m_windowPeekRange = 0.9f;
     // M36-T5：屋顶归属（config render.roofCull；false 回退按格剖切）
     bool m_roofCull = true;
+    // M39-T9：剖切逐格特例（config render.cutawayAdvancedRules）。
+    bool m_cutawayAdvancedRules = true;
+    // M39-T10：上层溶解/每 chunk maxLevel（config render.floorDissolve/
+    // dissolveOrphanStructures）；false 回退到 T5 roofCull 行为。
+    bool m_floorDissolve = true;
+    bool m_dissolveOrphanStructures = true;
     bool m_verticalCulling = true;
     bool m_basementEnabled = true;
     int m_floorBelow = 1;
@@ -1391,6 +1401,10 @@ private:
     // M39-T7：隔墙房间可见性（config render.floorRoomVisibilityCull/floorRoomHideDark）。
     bool m_floorRoomVisibilityCull = true;
     float m_floorRoomHideDark = 0.5f;
+    // M39-T8：逐格相机遮挡剔除（config render.squareOcclusionCull/Debug）。
+    bool m_squareOcclusionCull = true;
+    bool m_squareOcclusionDebug = false;
+    std::size_t m_squareCulledItems = 0;
     bool m_verticalFov = true;
     bool m_verticalWeatherFog = true;
     render::FloorView m_floorView;
@@ -1398,6 +1412,12 @@ private:
     bool m_foliageFlatten = true;
     float m_foliageAlpha = 0.4f;
     float m_foliageKeepRatio = 0.55f;
+    // M39-T11：车辆靠近时压平植被（config render.foliageVehicleFlatten/Range）。
+    bool m_foliageVehicleFlatten = true;
+    float m_foliageVehicleRange = 96.0f;
+    // M39-T12：可选 2D 角色/载具椭圆阴影（config render.characterShadows，默认 false）。
+    bool m_characterShadows = false;
+    float m_characterShadowAlpha = 0.28f;
     // M37-T1/T2/T5：环境暗度、局部光源与统计/预算（config render.lighting*）
     bool m_lighting = true;
     bool m_lightingGlows = true;

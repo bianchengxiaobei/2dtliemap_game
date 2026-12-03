@@ -13,10 +13,15 @@ namespace zl::render {
 // 玩家 (px,py) 是否在窗格 (wx,wy) 前扒看，并返回窗后房间。
 //   - 到窗格矩形最近点距离 ≤ maxRange（贴墙站位也能命中）；
 //   - 朝向点积 > 0.5（正对窗户）；
-//   - 沿主朝向轴的下一格房间 ≥0（未加载/室外返回 -1）。
+//   - 沿主朝向轴的下一格房间 ≥0（未加载/室外返回 -1）；
+//   - M39-T11：canSeeWindow=false 时视为窗格当前不可见（PZ getCanSee 近似）。
 template <typename RoomAt>
 inline int WindowPeekRoomId(float px, float py, float facingX, float facingY, int wx, int wy,
-                            RoomAt&& roomAt, float maxRange = 0.9f) {
+                            RoomAt&& roomAt, float maxRange = 0.9f,
+                            bool canSeeWindow = true) {
+    if (!canSeeWindow) {
+        return -1;
+    }
     const float length = std::sqrt(facingX * facingX + facingY * facingY);
     if (length <= 1e-6f) {
         return -1;

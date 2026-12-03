@@ -113,6 +113,18 @@ struct DrawItem {
     int roofOwnerRoom = -1;
     // M36-T6：manifest 声明为植被（树/高草）；遮挡玩家时压平/淡化，不回写世界。
     bool foliage = false;
+    // M39-T9：PZ IsCutawaySquare 的 thumpable/fencing 与墙体光照特例。
+    bool playerBuilt = false;
+    bool thumpable = false;
+    bool fencing = false;
+    bool noWallLighting = false;
+    bool garageDoor = false;
+    // M39-T10：solidFloor / 楼梯 / 玩家自建地板用于上层溶解。
+    bool solidFloor = false;
+    bool stairs = false;
+    // M39-T12：角色/载具阴影标记（渲染期可选椭圆阴影）。
+    bool character = false;
+    bool vehicle = false;
     // M14-T10 对齐 PZ：墙体已按 cutaway 遮罩裁切（只保留顶部），
     // 不再参与整块淡出，渲染收尾阶段据此跳过。
     bool cutawayTrimmed = false;

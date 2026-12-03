@@ -137,8 +137,14 @@ TEST_CASE("Chunk：坐标初始化与 [z][ly][lx] 格访问") {
     CHECK(chunk.NonEmptyZMask() == 0);
     chunk.MarkZUsed(2);
     CHECK((chunk.NonEmptyZMask() & (1u << 3)) != 0);
+    CHECK(chunk.MaxLevel() == 2);
+    chunk.MarkZUsed(-1);
+    CHECK(chunk.MaxLevel() == 2);
+    chunk.MarkZUsed(5);
+    CHECK(chunk.MaxLevel() == 5);
     chunk.Reset();
     CHECK(chunk.NonEmptyZMask() == 0);
+    CHECK(chunk.MaxLevel() == core::kMinZ - 1);
     CHECK(chunk.ChunkX() == -3);
     CHECK(chunk.ChunkY() == 5);
     CHECK(world::Chunk::WorldOriginX(-3) == -30);

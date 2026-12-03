@@ -11,6 +11,7 @@
 
 #include "render/BuildingOcclusion.h"
 #include "render/CutawayLogic.h"
+#include "render/Dissolve.h"
 #include "render/DrawList.h"
 
 namespace zl::render {
@@ -47,12 +48,15 @@ inline bool AnyCutawaySquareNear(const CutawaySquareMap& squares, int gx, int gy
 // 是否隐藏该 z≥1 上层对象：
 //   - roofCull=false：回退到 T4 的按格剖切语义；
 //   - 有地面房间归属：房间在剖切集合、玩家所在建筑、或被 T3 选中的建筑里才隐藏；
-//   - 无归属（露台/空悬屋顶）：仅当正下方 1 格内有剖切格时隐藏。
+//   - 无归属（露台/空悬屋顶）：M39-T10 的孤儿溶解（自建地板/楼梯/solidFloor），
+//     或回退到 T5 的“正下方有剖切格”。
 inline bool ShouldHideUpper(const DrawItem& item, const std::vector<int>& cutawayRooms,
                             const std::vector<BuildingInfo>& buildings,
                             const std::vector<int>& occluderBuildingIds, int playerBuildingId,
                             const CutawaySquareMap& cutawaySquares, bool roofCull,
-                            int playerZ = 0) {
+                            int playerZ = 0, bool floorDissolve = false,
+                            bool dissolveOrphanStructures = true,
+                            const DissolveProbe* dissolve = nullptr) {
     if (item.z <= playerZ) {
         return false;
     }
@@ -60,10 +64,10 @@ inline bool ShouldHideUpper(const DrawItem& item, const std::vector<int>& cutawa
     if (!roofCull) {
         return SquareEnabled(cutawaySquares, item.gx, gy, playerZ);
     }
-    if (!item.isRoof) {
-        return false;
-    }
     if (item.roofOwnerRoom >= 0) {
+        if (!item.isRoof) {
+            return false;
+        }
         if (RoomInSet(item.roofOwnerRoom, cutawayRooms)) {
             return true;
         }
@@ -82,6 +86,16 @@ inline bool ShouldHideUpper(const DrawItem& item, const std::vector<int>& cutawa
             }
         }
         return false;
+    }
+    if (!item.isRoof && !floorDissolve) {
+        return false;
+    }
+    if (floorDissolve) {
+        if (item.stairs) {
+            return true;
+        }
+        return dissolve != nullptr &&
+               ShouldDissolveOrphan(item, *dissolve, true, dissolveOrphanStructures);
     }
     return AnyCutawaySquareNear(cutawaySquares, item.gx, gy, playerZ, 1);
 }

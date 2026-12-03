@@ -2,6 +2,7 @@
 
 #include <array>
 #include <fstream>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -269,6 +270,25 @@ bool ParseRenderPassMeta(const nlohmann::json& node, AssetRenderPassMeta* out,
         }
         if (it->get<bool>()) {
             out->attachedEdges |= bit;
+        }
+    }
+    // M39-T9：noWallLighting/garageDoor（可选，缺省 false）。
+    constexpr std::array<const char*, 2> kExtraBools = {"noWallLighting", "garageDoor"};
+    for (const char* key : kExtraBools) {
+        const auto it = node.find(key);
+        if (it == node.end()) {
+            continue;
+        }
+        if (!it->is_boolean()) {
+            if (error != nullptr) {
+                *error = std::string(key) + " 必须是 bool";
+            }
+            return false;
+        }
+        if (std::string_view(key) == "noWallLighting") {
+            out->noWallLighting = it->get<bool>();
+        } else {
+            out->garageDoor = it->get<bool>();
         }
     }
     return true;

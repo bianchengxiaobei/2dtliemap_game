@@ -1175,6 +1175,26 @@ TEST_CASE("M38-T7 可见楼层、当前层 alpha 与天气雾层") {
     CHECK(render::VisibleWeatherFogLayerCount(currentOnly) == 1);
 }
 
+TEST_CASE("M39-T10 chunk maxLevel 收窄楼层，玩家当前层保留") {
+    const render::FloorView outdoor =
+        render::VisibleFloors(1, false, 1, 1, false);
+    const render::FloorView clamped = render::ClampFloorsToMaxLevel(outdoor, 1);
+    CHECK(clamped.minZ == 0);
+    CHECK(clamped.maxZ == 1);
+    CHECK(clamped.Contains(1));
+    CHECK_FALSE(clamped.Contains(2));
+
+    const render::FloorView noData = render::ClampFloorsToMaxLevel(outdoor, -2);
+    CHECK(noData.maxZ == outdoor.maxZ);
+
+    const render::FloorView upper =
+        render::VisibleFloors(3, false, 1, 1, false);
+    const render::FloorView keepCurrent = render::ClampFloorsToMaxLevel(upper, 1);
+    CHECK(keepCurrent.maxZ == 3);
+    CHECK(keepCurrent.Contains(3));
+    CHECK(keepCurrent.minZ == 2);
+}
+
 TEST_CASE("M38-T7 实体、剖切与遮挡只作用于玩家当前层") {
     render::AtlasFrame frame;
     frame.w = 32;

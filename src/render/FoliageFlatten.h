@@ -16,10 +16,13 @@ namespace zl::render {
 // 只处理画家序在玩家之后、屏幕矩形与玩家相交的 foliage：
 //   1) 以底边为锚点按 keepRatio 压扁（树根仍贴地）；
 //   2) 颜色 alpha 降到配置上限（不抬高已有透明度）。
+// M39-T11：车辆靠近时，也会压平车辆周围（vehicleRange 内）的 foliage。
 inline std::size_t FlattenOccludingFoliage(const SpriteRect& playerRect,
                                             std::size_t playerIndex, float alpha,
                                             float keepRatio,
-                                            std::vector<DrawItem>& items) {
+                                            std::vector<DrawItem>& items,
+                                            const std::vector<SpriteRect>& vehicles = {},
+                                            float vehicleRange = 0.0f) {
     if (playerRect.w <= 0.0f || playerRect.h <= 0.0f || playerIndex >= items.size()) {
         return 0;
     }
@@ -27,6 +30,20 @@ inline std::size_t FlattenOccludingFoliage(const SpriteRect& playerRect,
     const std::uint32_t targetAlpha =
         static_cast<std::uint32_t>(clampedAlpha * 255.0f + 0.5f);
     const float clampedRatio = std::clamp(keepRatio, 0.05f, 1.0f);
+    const auto overlaps = [](const SpriteRect& a, const SpriteRect& b, float expand) {
+        return a.x < b.x + b.w + expand && a.x + a.w > b.x - expand &&
+               a.y < b.y + b.h + expand && a.y + a.h > b.y - expand;
+    };
+    const float range = std::max(0.0f, vehicleRange);
+    bool vehicleNearPlayer = false;
+    if (range > 0.0f) {
+        for (const SpriteRect& vehicle : vehicles) {
+            if (overlaps(playerRect, vehicle, range)) {
+                vehicleNearPlayer = true;
+                break;
+            }
+        }
+    }
 
     std::size_t changed = 0;
     for (std::size_t i = playerIndex + 1; i < items.size(); ++i) {
@@ -35,11 +52,16 @@ inline std::size_t FlattenOccludingFoliage(const SpriteRect& playerRect,
             item.rect.h <= 0.0f || (item.color >> 24) == 0u) {
             continue;
         }
-        const bool overlaps = item.rect.x < playerRect.x + playerRect.w &&
-                              item.rect.x + item.rect.w > playerRect.x &&
-                              item.rect.y < playerRect.y + playerRect.h &&
-                              item.rect.y + item.rect.h > playerRect.y;
-        if (!overlaps) {
+        bool shouldFlatten = overlaps(item.rect, playerRect, 0.0f);
+        if (!shouldFlatten && vehicleNearPlayer && range > 0.0f) {
+            for (const SpriteRect& vehicle : vehicles) {
+                if (overlaps(item.rect, vehicle, range)) {
+                    shouldFlatten = true;
+                    break;
+                }
+            }
+        }
+        if (!shouldFlatten) {
             continue;
         }
         bool itemChanged = false;

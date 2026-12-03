@@ -11,6 +11,7 @@
 #include "game/RenderCollectSystem.h"
 #include "render/BuildingOcclusion.h"
 #include "render/CutawayLogic.h"
+#include "render/Dissolve.h"
 #include "render/DrawList.h"
 #include "render/FoliageFlatten.h"
 #include "render/RoofCull.h"
@@ -116,6 +117,56 @@ TEST_CASE("M36-T1 资格：房间内直接剖切；边界墙需邻接房间/距�
     CutawayProbe farUnlimited = MakeProbe(9, 10, -1, true, 99.0f, true);
     farUnlimited.neighborRooms[4] = 3;
     CHECK(IsCutawaySquareTarget(farUnlimited, rooms, unlimited));
+}
+
+TEST_CASE("M39-T9 advanced：NW ±3/±6、thumpable/fencing、邻房间与 couldSee") {
+    const std::vector<int> rooms{3};
+    CutawayRules advanced;
+    advanced.advancedRules = true;
+
+    CutawayProbe nw3 = MakeProbe(7, 7, -1, true, 4.2f, false);
+    nw3.playerGX = 10;
+    nw3.playerGY = 10;
+    nw3.neighborRooms[7] = 3;
+    nw3.couldSee = true;
+    CHECK(IsCutawaySquareTarget(nw3, rooms, advanced));
+    CHECK_FALSE(IsCutawaySquareTarget(nw3, rooms, CutawayRules{}));
+
+    CutawayProbe nw6 = nw3;
+    nw6.key = {4, 4, 0};
+    CHECK(IsCutawaySquareTarget(nw6, rooms, advanced));
+    CutawayProbe nw7 = nw6;
+    nw7.key = {3, 3, 0};
+    CHECK_FALSE(IsCutawaySquareTarget(nw7, rooms, advanced));
+
+    CutawayProbe thumpable = MakeProbe(9, 9, -1, true, 1.5f, false);
+    thumpable.hasThumpable = true;
+    thumpable.couldSee = true;
+    CHECK(IsCutawaySquareTarget(thumpable, rooms, advanced));
+
+    CutawayProbe fencing = MakeProbe(4, 4, -1, true, 5.0f, false);
+    fencing.playerGX = 10;
+    fencing.playerGY = 10;
+    fencing.hasFencing = true;
+    fencing.couldSee = true;
+    CHECK(IsCutawaySquareTarget(fencing, rooms, advanced));
+
+    CutawayProbe neighbor = MakeProbe(9, 9, -1, false, 1.0f, false);
+    neighbor.playerGX = 10;
+    neighbor.playerGY = 10;
+    neighbor.neighborRooms[0] = 4;
+    neighbor.neighborRooms[7] = 3;
+    neighbor.couldSee = true;
+    CHECK(IsCutawaySquareTarget(neighbor, rooms, advanced));
+
+    CutawayProbe outdoor = MakeProbe(8, 8, -1, false, 2.8f, false);
+    outdoor.playerGX = 10;
+    outdoor.playerGY = 10;
+    outdoor.playerRoomId = -1;
+    outdoor.playerAdjacentRoom = true;
+    CHECK(IsCutawaySquareTarget(outdoor, rooms, advanced));
+    outdoor.playerAdjacentRoom = false;
+    CHECK_FALSE(IsCutawaySquareTarget(outdoor, rooms, advanced));
 }
 
 TEST_CASE("M36-T1 墙裁切由自身与 S/E 邻格剖切标志决定") {
@@ -447,6 +498,11 @@ TEST_CASE("M36-T4 窗口扒看：距离/朝向/窗后房间/回退") {
     // 无朝向。
     CHECK(zl::render::WindowPeekRoomId(10.5f, 10.85f, 0.0f, 0.0f, 10, 10, roomAt,
                                        0.9f) == -1);
+    // M39-T11：窗格当前不可见（getCanSee=false）时不扒看。
+    CHECK(zl::render::WindowPeekRoomId(10.5f, 11.35f, 0.0f, -1.0f, 10, 10, roomAt,
+                                       0.9f, false) == -1);
+    CHECK(zl::render::WindowPeekRoomId(10.5f, 11.35f, 0.0f, -1.0f, 10, 10, roomAt,
+                                       0.9f, true) == 3);
 }
 
 TEST_CASE("M36-T4 manifest：窗格元数据与窗户帧") {
@@ -552,6 +608,40 @@ TEST_CASE("M36-T5 开关回退：roofCull=false 回到按格剖切") {
                                             zl::render::CutawaySquareMap{}, false));
 }
 
+TEST_CASE("M39-T10 孤儿上层溶解：solidFloor/自建地板/楼梯，露台保留") {
+    const std::vector<zl::render::BuildingInfo> buildings = {
+        TestBuilding(10, 0, 4, {1})};
+    const zl::render::CutawaySquareMap squares;
+    const zl::render::DrawItem orphan = UpperItem(2, 2, -1);
+
+    zl::render::DissolveProbe probe;
+    CHECK_FALSE(zl::render::ShouldHideUpper(orphan, {}, buildings, {}, -1, squares, true,
+                                            0, true, true, &probe));
+    probe.solidFloor = true;
+    CHECK(zl::render::ShouldHideUpper(orphan, {}, buildings, {}, -1, squares, true,
+                                      0, true, true, &probe));
+    probe = {};
+    probe.neighborPlayerBuiltFloor = true;
+    CHECK(zl::render::ShouldHideUpper(orphan, {}, buildings, {}, -1, squares, true,
+                                      0, true, true, &probe));
+    probe = {};
+    probe.stairsBelow = true;
+    CHECK(zl::render::ShouldHideUpper(orphan, {}, buildings, {}, -1, squares, true,
+                                      0, true, true, &probe));
+
+    zl::render::DrawItem stairs = UpperItem(2, 2, -1);
+    stairs.stairs = true;
+    CHECK(zl::render::ShouldHideUpper(stairs, {}, buildings, {}, -1, squares, true,
+                                      0, true, true, nullptr));
+
+    // floorDissolve=false 回退到 T5 的“正下方剖切格”规则。
+    CHECK_FALSE(zl::render::ShouldHideUpper(orphan, {}, buildings, {}, -1, squares, true,
+                                            0, false, true, &probe));
+    // 有屋顶归属的露台仍按 T5 判断，不因孤儿溶解误删。
+    CHECK_FALSE(zl::render::ShouldHideUpper(UpperItem(2, 2, 2), {}, buildings, {}, -1,
+                                            squares, true, 0, true, true, &probe));
+}
+
 TEST_CASE("M36-T6 只影响玩家之后且相交的 foliage") {
     std::vector<zl::render::DrawItem> items(4);
     items[0].foliage = true;
@@ -602,6 +692,33 @@ TEST_CASE("M36-T6 alpha 不抬高已有透明度，开关回退为 no-op") {
                                               untouched) == 0);
     CHECK(untouched[1].rect.h == doctest::Approx(100.0f));
     CHECK(untouched[1].color == 0xFF00FF00u);
+}
+
+TEST_CASE("M39-T11 车辆靠近时压平周边 foliage，远处车辆不生效") {
+    std::vector<zl::render::DrawItem> items(3);
+    items[0].rect = {100.0f, 100.0f, 32.0f, 64.0f};  // 玩家
+    items[1] = items[0];
+    items[1].foliage = true;
+    items[1].stage = 1;
+    items[1].rect = {180.0f, 100.0f, 64.0f, 100.0f};  // 不与玩家相交，但与车辆近
+    items[1].color = 0xFF00FF00u;
+    items[2] = items[1];
+
+    const std::vector<zl::render::SpriteRect> vehicles = {{100.0f, 100.0f, 80.0f, 80.0f}};
+    CHECK(zl::render::FlattenOccludingFoliage(items[0].rect, 0, 0.4f, 1.0f, items,
+                                              vehicles, 24.0f) == 2);
+    CHECK((items[1].color >> 24) == 102u);
+    CHECK((items[2].color >> 24) == 102u);
+
+    std::vector<zl::render::DrawItem> far(2);
+    far[0].rect = {100.0f, 100.0f, 32.0f, 64.0f};
+    far[1] = items[1];
+    far[1].rect = {600.0f, 600.0f, 64.0f, 100.0f};
+    far[1].color = 0xFF00FF00u;
+    const std::vector<zl::render::SpriteRect> farVehicles = {{100.0f, 100.0f, 32.0f, 32.0f}};
+    CHECK(zl::render::FlattenOccludingFoliage(far[0].rect, 0, 0.4f, 1.0f, far,
+                                              farVehicles, 24.0f) == 0);
+    CHECK(far[1].color == 0xFF00FF00u);
 }
 
 TEST_CASE("M36-T6 manifest：树/高草 foliage 标记") {

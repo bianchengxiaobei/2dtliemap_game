@@ -38,6 +38,9 @@ struct AssetRenderPassMeta {
     bool alwaysDraw = false;
     // M39-T6：附着边（N=1/W=2/S=4/E=8）；S/E 进 renderMinusFloor 第二遍。
     std::uint8_t attachedEdges = 0;
+    // M39-T9：墙体光照/剖切特例（PZ NoWallLighting / GarageDoor 近似）。
+    bool noWallLighting = false;
+    bool garageDoor = false;
 };
 
 // 解析 logical.<name> 节点下的可选 solidFloor（兼容 solidfloor）/renderLayer/alwaysDraw/
@@ -50,7 +53,8 @@ inline bool HasRenderPassMetaFields(const nlohmann::json& node) {
     return node.contains("solidFloor") || node.contains("solidfloor") ||
            node.contains("renderLayer") || node.contains("alwaysDraw") ||
            node.contains("attachedN") || node.contains("attachedS") ||
-           node.contains("attachedE") || node.contains("attachedW");
+           node.contains("attachedE") || node.contains("attachedW") ||
+           node.contains("noWallLighting") || node.contains("garageDoor");
 }
 
 struct AssetManifestMergeStats {

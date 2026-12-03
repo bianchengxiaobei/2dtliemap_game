@@ -63,6 +63,9 @@ inline bool UpdateCutawaySquareState(CutawaySquareState& state, bool target, dou
 
 struct CutawayRules {
     float maxWallDistance = 6.0f;  // 边界墙参与的最近距离（格），0 = 不限制
+    // M39-T9：PZ IsCutawaySquare 的 thumpable/fencing、NW ±3/±6、邻房间变化、
+    // couldSee 记忆等特例；false 时完全保持 M36 的邻接/距离/视线逻辑。
+    bool advancedRules = false;
 };
 
 struct CutawayProbe {
@@ -73,6 +76,14 @@ struct CutawayProbe {
     bool hasWall = false;      // 该格有墙/门（Wall 层）
     bool lineOfSight = false;  // 玩家到该格是否可达（调用方射线结果）
     float distToPlayer = 0.0f; // 玩家到格中心距离（格）
+    // M39-T9：PZ 的额外输入。
+    bool hasThumpable = false;  // 玩家自建墙/可砸结构
+    bool hasFencing = false;    // 栅栏类
+    bool couldSee = false;      // 曾经可见（seen 记忆近似 isCouldSee）
+    bool playerAdjacentRoom = false;  // 玩家 N/E/S/W 邻格存在房间
+    int playerRoomId = -1;            // 玩家所在房间（-1=室外）
+    int playerGX = 0;                 // 玩家格坐标（NW 走廊 ±3/±6）
+    int playerGY = 0;
 };
 
 inline bool RoomInSet(int roomId, const std::vector<int>& rooms) {
@@ -81,7 +92,9 @@ inline bool RoomInSet(int roomId, const std::vector<int>& rooms) {
 
 // 某格是否应剖切：
 //   - 房间在剖切集合内（地面/上层直接参与）；
-//   - 或该格有墙，且自身/8 邻格接触集合内房间，同时满足距离与视线。
+//   - 或该格有墙，且自身/8 邻格接触集合内房间，同时满足距离与视线；
+//   - advancedRules=true 时再叠加 PZ 的 thumpable/fencing、NW ±3/±6 走廊、
+//     邻房间变化与 couldSee 记忆特例。
 inline bool IsCutawaySquareTarget(const CutawayProbe& probe, const std::vector<int>& rooms,
                                   const CutawayRules& rules) {
     if (rooms.empty()) {
@@ -90,20 +103,57 @@ inline bool IsCutawaySquareTarget(const CutawayProbe& probe, const std::vector<i
     if (RoomInSet(probe.roomId, rooms)) {
         return true;
     }
-    if (!probe.hasWall) {
-        return false;
+    if (probe.hasWall && probe.lineOfSight) {
+        if (rules.maxWallDistance > 0.0f && probe.distToPlayer > rules.maxWallDistance) {
+            if (!rules.advancedRules) {
+                return false;
+            }
+        } else {
+            for (int neighbor : probe.neighborRooms) {
+                if (RoomInSet(neighbor, rooms)) {
+                    return true;
+                }
+            }
+        }
     }
-    if (rules.maxWallDistance > 0.0f && probe.distToPlayer > rules.maxWallDistance) {
-        return false;
-    }
-    if (!probe.lineOfSight) {
-        return false;
-    }
-    if (RoomInSet(probe.roomId, rooms)) {
-        return true;
-    }
-    for (int neighbor : probe.neighborRooms) {
-        if (RoomInSet(neighbor, rooms)) {
+
+    if (rules.advancedRules) {
+        const bool canSee = probe.lineOfSight || probe.couldSee;
+        const bool inDistance =
+            rules.maxWallDistance <= 0.0f || probe.distToPlayer <= rules.maxWallDistance;
+        const int dx = probe.key.x - probe.playerGX;
+        const int dy = probe.key.y - probe.playerGY;
+        const bool northWest = dx < 0 && dy < 0;
+        const bool nwWithin3 = northWest && dx >= -3 && dy >= -3;
+        const bool nwWithin6 = northWest && dx >= -6 && dy >= -6;
+        const int northWestRoom = probe.neighborRooms[7];
+        bool neighborRoomChanged = false;
+        for (const int neighbor : probe.neighborRooms) {
+            if (neighbor >= 0 && neighbor != probe.roomId) {
+                neighborRoomChanged = true;
+                break;
+            }
+        }
+        // 拐角/NW 走廊：近距离直接参与；6 格内需要墙 + 可见/记忆。
+        if (RoomInSet(northWestRoom, rooms) && canSee &&
+            (nwWithin3 || (probe.hasWall && nwWithin6))) {
+            return true;
+        }
+        // 邻居房间变化 + NW 记忆可见。
+        if (neighborRoomChanged && nwWithin3 && canSee) {
+            return true;
+        }
+        // thumpable/hoppable/fencing：可砸结构在可达距离内参与。
+        if ((probe.hasThumpable || probe.hasFencing) && canSee && inDistance) {
+            return true;
+        }
+        // 栅栏沿 N/W 方向的最远 6 格。
+        if (probe.hasFencing && probe.hasWall && nwWithin6 && canSee) {
+            return true;
+        }
+        // 玩家在室外、紧邻房间时，NW 方向的 3/6 格走廊（PZ 的 n3/n2 < 0 路径）。
+        if (probe.playerRoomId < 0 && probe.playerAdjacentRoom &&
+            (nwWithin3 || (nwWithin6 && probe.hasWall && canSee))) {
             return true;
         }
     }

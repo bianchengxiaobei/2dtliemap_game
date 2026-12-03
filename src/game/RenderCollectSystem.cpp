@@ -8,6 +8,7 @@
 #include "core/Constants.h"
 #include "ecs/components/CommonComponents.h"
 #include "game/Animals.h"
+#include "game/VehicleComponents.h"
 #include "game/VerticalTraversal.h"
 #include "world/WorldCoords.h"
 
@@ -136,6 +137,10 @@ void RenderCollectSystem::Collect(ecs::EcsWorld& world, const ecs::SpatialIndex&
             item.renderPass = render::RenderPass::Deferred;
             item.deferred = true;
         }
+        // M39-T12：角色/载具阴影标记（默认关闭，仅在 render.characterShadows=true 时生成）。
+        item.character = registry.try_get<ecs::Facing>(e) != nullptr &&
+                         registry.try_get<ecs::Corpse>(e) == nullptr;
+        item.vehicle = registry.all_of<ecs::Vehicle>(e);
         items.push_back(item);
     });
 }

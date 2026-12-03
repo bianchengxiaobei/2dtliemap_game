@@ -123,9 +123,11 @@
 #include "render/IsoMath.h"
 #include "render/Renderer.h"
 #include "render/FoliageFlatten.h"
+#include "render/CharacterShadow.h"
 #include "render/Lighting.h"
 #include "render/RoofCull.h"
 #include "render/RoomVisibility.h"
+#include "render/SquareCulling.h"
 #include "render/SpriteBatch.h"
 #include "render/WeatherFog.h"
 #include "render/WeatherFogQuality.h"
@@ -550,6 +552,7 @@ void WorldDemoState::OnEnter() {
     m_cutawayLockSeconds = std::clamp(
         config.Get<double>("render.cutawayLockMs", 750.0) / 1000.0, 0.0, 5.0);
     m_cutawayPerSquare = config.Get<bool>("render.cutawayPerSquare", true);
+    m_cutawayAdvancedRules = config.Get<bool>("render.cutawayAdvancedRules", true);
     m_cutawayDebug = config.Get<bool>("render.cutawayDebug", false);
     m_cutawayTrimEdges =
         config.Get<std::string>("render.cutawayTrimMode", "edges") != "ratio";
@@ -568,6 +571,9 @@ void WorldDemoState::OnEnter() {
     m_windowPeekRange = std::clamp(
         static_cast<float>(config.Get<double>("render.windowPeekRange", 0.9)), 0.1f, 3.0f);
     m_roofCull = config.Get<bool>("render.roofCull", true);
+    m_floorDissolve = config.Get<bool>("render.floorDissolve", true);
+    m_dissolveOrphanStructures =
+        config.Get<bool>("render.dissolveOrphanStructures", true);
     m_verticalCulling = config.Get<bool>("render.verticalCulling", true);
     m_basementEnabled = config.Get<bool>("vertical.basement", true);
     m_floorBelow = std::clamp(config.Get<int>("render.floorBelow", 1), 0, core::kFloorCount - 1);
@@ -585,6 +591,8 @@ void WorldDemoState::OnEnter() {
     m_floorRoomHideDark = std::clamp(
         static_cast<float>(config.Get<double>("render.floorRoomHideDark", 0.5)),
         0.0f, 1.0f);
+    m_squareOcclusionCull = config.Get<bool>("render.squareOcclusionCull", true);
+    m_squareOcclusionDebug = config.Get<bool>("render.squareOcclusionDebug", false);
     m_verticalFov = config.Get<bool>("render.verticalFov", true);
     m_verticalWeatherFog =
         config.Get<bool>("render.verticalWeatherFog", true);
@@ -593,6 +601,15 @@ void WorldDemoState::OnEnter() {
         static_cast<float>(config.Get<double>("render.foliageAlpha", 0.4)), 0.05f, 1.0f);
     m_foliageKeepRatio = std::clamp(
         static_cast<float>(config.Get<double>("render.foliageKeepRatio", 0.55)), 0.05f, 1.0f);
+    m_foliageVehicleFlatten =
+        config.Get<bool>("render.foliageVehicleFlatten", true);
+    m_foliageVehicleRange = std::clamp(
+        static_cast<float>(config.Get<double>("render.foliageVehicleRange", 96.0)), 0.0f,
+        512.0f);
+    m_characterShadows = config.Get<bool>("render.characterShadows", false);
+    m_characterShadowAlpha = std::clamp(
+        static_cast<float>(config.Get<double>("render.characterShadowAlpha", 0.28)), 0.0f,
+        0.8f);
     m_lighting = config.Get<bool>("render.lighting", true);
     m_lightingGlows = config.Get<bool>("render.lightingGlows", true);
     m_lightingOutdoorNightAlpha = std::clamp(
@@ -659,6 +676,12 @@ void WorldDemoState::OnEnter() {
     m_cellLightCells = 0;
     ZL_INFO("render", "光照模式={}（legacy overlay={}）",
             render::LightingModeName(m_lightingMode), m_vertexLightingOverlay);
+    ZL_INFO("render",
+            "M39 开关：roomCull={} squareCull={} cutawayAdvanced={} floorDissolve={} "
+            "orphanDissolve={} foliageVehicle={} windowPeek={} shadows={}",
+            m_floorRoomVisibilityCull, m_squareOcclusionCull, m_cutawayAdvancedRules,
+            m_floorDissolve, m_dissolveOrphanStructures, m_foliageVehicleFlatten,
+            m_windowPeek, m_characterShadows);
     m_lightingDarkness = 0.0f;
     m_lightingTargetDarkness = 0.0f;
     m_fogOfWar = config.Get<bool>("render.fogOfWar", true);
@@ -26942,6 +26965,7 @@ void WorldDemoState::OnFrame(double frameDt, double alpha) {
     const auto afterEntityCollect = Clock::now();
     // M6-T5：手持武器（装备槽 → 玩家旁图标；画在同格角色之上）
     AppendActorPresentation();
+    AppendCharacterShadows();
     std::sort(m_items.begin(), m_items.end(), render::DrawItemLess);
     ApplyWallOcclusion(frameDt);
     m_weatherFogTime += static_cast<float>(frameDt);
@@ -27007,6 +27031,15 @@ void WorldDemoState::OnFrame(double frameDt, double alpha) {
                 static_cast<unsigned long long>(audioStats.gunshots),
                 static_cast<unsigned long long>(audioStats.growls),
                 static_cast<unsigned long long>(audioStats.ambienceStarts));
+        if (m_squareOcclusionDebug) {
+            ZL_INFO("render", "逐格遮挡剔除：{} 项（fog={}）",
+                    m_squareCulledItems, m_fogOfWar ? "on" : "off");
+        }
+        ZL_INFO("render",
+                "M39 统计：cellLights={} cutaway={:.2f}ms squareCulled={} occluders={} "
+                "shadows={}",
+                m_cellLightCells, m_cutawayLastUpdateMs, m_squareCulledItems,
+                m_occluders.size(), m_characterShadows);
         if (m_ctx.ecs != nullptr) {
             std::ostringstream timings;
             timings << std::fixed << std::setprecision(2);
@@ -28171,7 +28204,18 @@ void WorldDemoState::PushObject(const world::SquareObject& object, int wx, int w
     item.isRoof = z >= 1;
     item.roofOwnerRoom = z >= 1 ? groundRoomId : -1;
     item.foliage = m_cachedFoliage;
-    if (layer == world::SquareLayer::Wall && m_cachedCutaway != nullptr) {
+    // M39-T9/T10：对象来源标记（playerBuilt/thumpable/fencing/楼梯/solidFloor）。
+    item.solidFloor = solidFloor;
+    item.playerBuilt = object.playerBuilt;
+    item.thumpable = object.playerBuilt;
+    item.fencing = object.sprite.find("fence") != std::string::npos ||
+                   object.sprite.find("Fence") != std::string::npos;
+    item.stairs = object.sprite.rfind("object.stairs_", 0) == 0 ||
+                  object.sprite.rfind("stairs_", 0) == 0;
+    item.noWallLighting = passMeta != nullptr && passMeta->noWallLighting;
+    item.garageDoor = passMeta != nullptr && passMeta->garageDoor;
+    if (layer == world::SquareLayer::Wall && m_cachedCutaway != nullptr &&
+        !item.garageDoor) {
         item.cutawayEdges = m_cachedCutaway->edges;
         item.cutawayStyle = static_cast<std::uint8_t>(m_cachedCutaway->style);
     }
@@ -28247,6 +28291,20 @@ void WorldDemoState::CollectWorld() {
     const int cy0 = world::FloorDiv(gyMin, core::kChunkSize);
     const int cy1 = world::FloorDiv(gyMax, core::kChunkSize);
 
+    // M39-T10：按已加载 chunk 的 maxLevel 收窄渲染上限（PZ IsoChunk.maxLevel）。
+    int dataMaxLevel = core::kMinZ - 1;
+    for (int cy = cy0; cy <= cy1; ++cy) {
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            const world::Chunk* chunk = FindChunk(cx, cy);
+            if (chunk != nullptr && chunk->State() == world::ChunkState::Loaded) {
+                dataMaxLevel = std::max(dataMaxLevel, chunk->MaxLevel());
+            }
+        }
+    }
+    if (m_verticalCulling) {
+        m_floorView = render::ClampFloorsToMaxLevel(m_floorView, dataMaxLevel);
+    }
+
     for (int cy = cy0; cy <= cy1; ++cy) {
         for (int cx = cx0; cx <= cx1; ++cx) {
             world::Chunk* chunk = FindChunk(cx, cy);
@@ -28256,10 +28314,11 @@ void WorldDemoState::CollectWorld() {
             }
             ++m_collectedChunks;
             const std::uint16_t zMask = chunk->NonEmptyZMask();
+            const int chunkMaxLevel = chunk->MaxLevel();
 
             // 逐 z 层收集（从 kMinZ 起步；空层/视野外楼层快速跳过）
             for (int z = core::kMinZ; z < core::kMaxZ; ++z) {
-                if ((zMask & core::FloorMaskBit(z)) == 0) {
+                if ((zMask & core::FloorMaskBit(z)) == 0 || z > chunkMaxLevel) {
                     continue;
                 }
                 if (m_verticalCulling && !m_floorView.Contains(z)) {
@@ -28336,6 +28395,48 @@ int WorldDemoState::RoomIdAt(int wx, int wy, int z) const {
     }
     const world::SquareLocal local = world::SquareLocalOf(wx, wy);
     return chunk->Square(local.lx, local.ly, z).RoomId();
+}
+
+bool WorldDemoState::SquareHasPlayerBuiltFloor(int wx, int wy, int z) const {
+    if (m_ctx.world == nullptr || !core::IsValidZ(z)) {
+        return false;
+    }
+    const world::ChunkCoord cc = world::ChunkOf(wx, wy);
+    const world::Chunk* chunk = FindChunk(cc.cx, cc.cy);
+    if (chunk == nullptr || chunk->State() != world::ChunkState::Loaded) {
+        return false;
+    }
+    const world::SquareLocal local = world::SquareLocalOf(wx, wy);
+    for (const world::SquareObject& object :
+         chunk->Square(local.lx, local.ly, z).Layer(world::SquareLayer::Floor)) {
+        if (object.playerBuilt) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool WorldDemoState::SquareHasStairs(int wx, int wy, int z) const {
+    if (m_ctx.world == nullptr || !core::IsValidZ(z)) {
+        return false;
+    }
+    const world::ChunkCoord cc = world::ChunkOf(wx, wy);
+    const world::Chunk* chunk = FindChunk(cc.cx, cc.cy);
+    if (chunk == nullptr || chunk->State() != world::ChunkState::Loaded) {
+        return false;
+    }
+    const world::SquareLocal local = world::SquareLocalOf(wx, wy);
+    const world::GridSquare& square = chunk->Square(local.lx, local.ly, z);
+    for (int layer = 0; layer < world::kSquareLayerCount; ++layer) {
+        for (const world::SquareObject& object :
+             square.Layer(static_cast<world::SquareLayer>(layer))) {
+            if (object.sprite.rfind("object.stairs_", 0) == 0 ||
+                object.sprite.rfind("stairs_", 0) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 int WorldDemoState::PlayerRoomId(int z) const {
@@ -28464,7 +28565,7 @@ int WorldDemoState::FindWindowPeekRoom(float px, float py, int z, float facingX,
                 const int room = render::WindowPeekRoomId(
                     px, py, facingX, facingY, wx, wy,
                     [this, z](int ax, int ay) { return RoomIdAt(ax, ay, z); },
-                    m_windowPeekRange);
+                    m_windowPeekRange, RoomLineOfSight(px, py, wx, wy, z));
                 if (room < 0) {
                     continue;
                 }
@@ -28740,6 +28841,8 @@ void WorldDemoState::RebuildCutawaySquares(const std::vector<int>& rooms) {
         int x = 0;
         int y = 0;
         bool hasWall = false;
+        bool hasThumpable = false;
+        bool hasFencing = false;
     };
     // 只扫描玩家附近与当前房间/遮挡建筑包围盒内的格，避免每帧遍历整个可见 stack。
     struct Rect {
@@ -28784,8 +28887,9 @@ void WorldDemoState::RebuildCutawaySquares(const std::vector<int>& rooms) {
     };
     std::vector<Candidate> candidates;
     candidates.reserve(256);
-    const auto addCandidate = [&candidates](int x, int y, bool hasWall) {
-        candidates.push_back({x, y, hasWall});
+    const auto addCandidate = [&candidates](int x, int y, bool hasWall,
+                                            bool hasThumpable, bool hasFencing) {
+        candidates.push_back({x, y, hasWall, hasThumpable, hasFencing});
     };
     for (const render::DrawItem& item : m_items) {
         if (item.z != playerZ) {
@@ -28804,7 +28908,8 @@ void WorldDemoState::RebuildCutawaySquares(const std::vector<int>& rooms) {
         if (!inCandidateRects(gx, gy)) {
             continue;
         }
-        addCandidate(gx, gy, isWall);
+        addCandidate(gx, gy, isWall, isWall && item.thumpable,
+                     isWall && item.fencing);
     }
 
     std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
@@ -28822,6 +28927,10 @@ void WorldDemoState::RebuildCutawaySquares(const std::vector<int>& rooms) {
             candidates[uniqueCount - 1].y == candidate.y) {
             candidates[uniqueCount - 1].hasWall =
                 candidates[uniqueCount - 1].hasWall || candidate.hasWall;
+            candidates[uniqueCount - 1].hasThumpable =
+                candidates[uniqueCount - 1].hasThumpable || candidate.hasThumpable;
+            candidates[uniqueCount - 1].hasFencing =
+                candidates[uniqueCount - 1].hasFencing || candidate.hasFencing;
         } else {
             candidates[uniqueCount++] = candidate;
         }
@@ -28833,9 +28942,25 @@ void WorldDemoState::RebuildCutawaySquares(const std::vector<int>& rooms) {
         {{0, 1}},  {{-1, 1}}, {{-1, 0}}, {{-1, -1}},
     }};
     render::CutawayRules rules;
+    rules.advancedRules = m_cutawayAdvancedRules;
     if (!m_cutawayPerSquare) {
         rules.maxWallDistance = 0.0f;  // 回退：不做距离/视线细化
     }
+    const int playerRoomId = PlayerRoomId(playerZ);
+    bool playerAdjacentRoom = false;
+    constexpr std::array<std::array<int, 2>, 4> kPlayerNeighborOffsets{{
+        {{0, -1}}, {{1, 0}}, {{0, 1}}, {{-1, 0}},
+    }};
+    for (const auto& offset : kPlayerNeighborOffsets) {
+        if (RoomIdAt(playerGridX + offset[0], playerGridY + offset[1], playerZ) >= 0) {
+            playerAdjacentRoom = true;
+            break;
+        }
+    }
+    const auto couldSeeCell = [this, playerZ](int x, int y) {
+        const render::FogCellState* fog = FogCellAt(x, y, playerZ);
+        return fog != nullptr && fog->seen;
+    };
     const double lockSeconds = m_cutawayPerSquare ? m_cutawayLockSeconds : 0.0;
     std::size_t targetCount = 0;
     std::unordered_set<render::CutawaySquareKey, render::CutawaySquareKeyHash> visited;
@@ -28845,6 +28970,13 @@ void WorldDemoState::RebuildCutawaySquares(const std::vector<int>& rooms) {
         probe.key = {c.x, c.y, playerZ};
         probe.roomId = RoomIdAt(c.x, c.y, playerZ);
         probe.hasWall = c.hasWall;
+        probe.hasThumpable = c.hasThumpable;
+        probe.hasFencing = c.hasFencing;
+        probe.couldSee = couldSeeCell(c.x, c.y);
+        probe.playerAdjacentRoom = playerAdjacentRoom;
+        probe.playerRoomId = playerRoomId;
+        probe.playerGX = playerGridX;
+        probe.playerGY = playerGridY;
         const float dx = (static_cast<float>(c.x) + 0.5f) - pos->x;
         const float dy = (static_cast<float>(c.y) + 0.5f) - pos->y;
         probe.distToPlayer = std::sqrt(dx * dx + dy * dy);
@@ -28980,10 +29112,34 @@ bool WorldDemoState::ApplyRoomCutaway(const render::SpriteRect& playerRect,
         if (item.z <= playerZ || (item.color >> 24) == 0u) {
             continue;
         }
-        const bool hide = render::ShouldHideUpper(item, roofRooms, m_buildings,
-                                                  m_occluders, playerBuildingId,
-                                                  m_cutawaySquares, m_roofCull,
-                                                  playerZ);
+        const int gx = item.gx;
+        const int gy = item.diag - item.gx;
+        render::DissolveProbe dissolve;
+        if (m_floorDissolve && item.roofOwnerRoom < 0) {
+            dissolve.solidFloor = item.solidFloor;
+            dissolve.playerBuiltFloor =
+                item.playerBuilt || SquareHasPlayerBuiltFloor(gx, gy, item.z) ||
+                SquareHasPlayerBuiltFloor(gx, gy, item.z - 1);
+            dissolve.stairsBelow = SquareHasStairs(gx, gy, item.z - 1) ||
+                                   SquareHasStairs(gx, gy, item.z);
+            constexpr std::array<std::array<int, 3>, 3> kUpperNeighbors{{
+                {{0, -1}}, {{-1, 0}}, {{-1, -1}},
+            }};
+            for (const auto& offset : kUpperNeighbors) {
+                const int nx = gx + offset[0];
+                const int ny = gy + offset[1];
+                dissolve.neighborPlayerBuiltFloor =
+                    dissolve.neighborPlayerBuiltFloor ||
+                    SquareHasPlayerBuiltFloor(nx, ny, item.z) ||
+                    SquareHasPlayerBuiltFloor(nx, ny, item.z - 1);
+                dissolve.stairsBelow =
+                    dissolve.stairsBelow || SquareHasStairs(nx, ny, item.z);
+            }
+        }
+        const bool hide = render::ShouldHideUpper(
+            item, roofRooms, m_buildings, m_occluders, playerBuildingId, m_cutawaySquares,
+            m_roofCull, playerZ, m_floorDissolve, m_dissolveOrphanStructures,
+            (m_floorDissolve && item.roofOwnerRoom < 0) ? &dissolve : nullptr);
         if (!hide) {
             continue;
         }
@@ -28995,7 +29151,8 @@ bool WorldDemoState::ApplyRoomCutaway(const render::SpriteRect& playerRect,
     for (std::size_t i = playerIndex + 1; i < m_items.size(); ++i) {
         render::DrawItem& item = m_items[i];
         if (item.stage != 1 || (item.color >> 24) == 0u || item.z != playerZ ||
-            item.layer != static_cast<int>(world::SquareLayer::Wall)) {
+            item.layer != static_cast<int>(world::SquareLayer::Wall) ||
+            item.garageDoor) {
             continue;
         }
         const int gx = item.gx;
@@ -29032,6 +29189,43 @@ bool WorldDemoState::ApplyRoomCutaway(const render::SpriteRect& playerRect,
     return true;
 }
 
+void WorldDemoState::AppendCharacterShadows() {
+    if (!m_characterShadows || m_ctx.sprites == nullptr) {
+        return;
+    }
+    const bgfx::TextureHandle texture = m_ctx.sprites->SoftParticleTexture();
+    if (!bgfx::isValid(texture)) {
+        return;
+    }
+    std::vector<render::DrawItem> shadows;
+    shadows.reserve(m_items.size() / 4);
+    for (const render::DrawItem& actor : m_items) {
+        if (actor.stage != 1 || !(actor.character || actor.vehicle) ||
+            (actor.color >> 24) == 0u) {
+            continue;
+        }
+        render::DrawItem shadow;
+        shadow.texture = texture;
+        shadow.rect = render::CharacterShadowRect(actor.rect, {});
+        shadow.u0 = 0.0f;
+        shadow.v0 = 0.0f;
+        shadow.u1 = 1.0f;
+        shadow.v1 = 1.0f;
+        shadow.color = render::CharacterShadowColor(m_characterShadowAlpha);
+        shadow.stage = 1;
+        shadow.z = actor.z;
+        shadow.floorRelative = actor.floorRelative;
+        shadow.currentFloor = actor.currentFloor;
+        shadow.diag = actor.diag;
+        shadow.gx = actor.gx;
+        shadow.renderPass = render::RenderPass::MinusFloor;
+        shadow.layer = -1;
+        shadow.tieBreaker = actor.tieBreaker;
+        shadows.push_back(shadow);
+    }
+    m_items.insert(m_items.end(), shadows.begin(), shadows.end());
+}
+
 void WorldDemoState::ApplyWallOcclusion(double frameDt) {
     if (m_ctx.ecs == nullptr || m_player == entt::null) {
         return;
@@ -29065,8 +29259,17 @@ void WorldDemoState::ApplyWallOcclusion(double frameDt) {
     RenderCollectSystem::FadeOccludingWalls(playerItem->rect, playerIndex, alpha, m_items,
                                                 playerZ);
     if (m_foliageFlatten) {
-        render::FlattenOccludingFoliage(playerItem->rect, playerIndex, m_foliageAlpha,
-                                        m_foliageKeepRatio, m_items);
+        std::vector<render::SpriteRect> vehicles;
+        if (m_foliageVehicleFlatten) {
+            for (const render::DrawItem& item : m_items) {
+                if (item.vehicle && item.stage == 1) {
+                    vehicles.push_back(item.rect);
+                }
+            }
+        }
+        render::FlattenOccludingFoliage(
+            playerItem->rect, playerIndex, m_foliageAlpha, m_foliageKeepRatio, m_items,
+            vehicles, m_foliageVehicleFlatten ? m_foliageVehicleRange : 0.0f);
     }
 }
 
@@ -30483,6 +30686,7 @@ void WorldDemoState::DrawWorld() {
         playerId = m_ctx.ecs->IdOf(m_player).id;
     }
     // M39-T7：预先算好有效玩家房间与遮挡建筑外扩 1 格矩形，避免逐项查找。
+    m_squareCulledItems = 0;
     const int playerRoom =
         m_floorRoomVisibilityCull ? EffectivePlayerRoomId() : -1;
     std::vector<std::array<int, 4>> occluderRects;
@@ -30504,6 +30708,17 @@ void WorldDemoState::DrawWorld() {
         }
         const int gx = item.gx;
         const int gy = item.diag - item.gx;
+        // M39-T8：完全落在前墙阴影里的 z=0 格不画（有本帧雾数据、不可见、无记忆、
+        // 非剖切）；雾关闭或该层未更新时保守跳过剔除。
+        if (m_squareOcclusionCull && m_fogOfWar && item.z == 0) {
+            const render::FogCellState* fog = FogCellAt(gx, gy, item.z);
+            if (render::SquareFullyOccluded(
+                    fog != nullptr, fog != nullptr && fog->visible,
+                    fog != nullptr && fog->seen, SquareIsCutaway(gx, gy, item.z))) {
+                ++m_squareCulledItems;
+                return;
+            }
+        }
         // M39-T7：看不到 + 房间不同 + 可见度低 → 不画（等价 alpha 0）；
         // 玩家在室外且该格属于会遮挡玩家的建筑时保留地面（PZ 剖墙后避免空洞）。
         if (m_floorRoomVisibilityCull && item.z == 0 && item.roomId >= 0) {
@@ -30539,7 +30754,8 @@ void WorldDemoState::DrawWorld() {
                 m_vertexLighting ? CellLightAt(gx, gy, item.z) : nullptr;
             const bool wall =
                 item.layer == static_cast<int>(world::SquareLayer::Wall);
-            if (cell != nullptr && wall && m_wallVertexLighting) {
+            if (cell != nullptr && wall && m_wallVertexLighting &&
+                !item.noWallLighting && !item.garageDoor) {
                 // M39-T3：北墙取 PZ DoWallLightingN 的 0/1 两角，西墙取 W 的 0/3。
                 // 走向按邻墙近似：东邻有墙=南北走向(N)，否则南邻有墙=东西走向(W)。
                 const bool northRun = WallAt(gx + 1, gy, item.z);
